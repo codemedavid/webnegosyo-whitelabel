@@ -1,10 +1,13 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, Copy, Upload, Loader2, MessageCircle, ArrowLeft } from 'lucide-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
 import { submitPaymentProof } from '@/app/actions/checkout-leads'
+import { MetaPageTracker } from '@/components/marketing/meta-page-tracker'
+import { consumePendingMetaLead, trackMetaStandardEvent } from '@/lib/meta-browser'
+import { MARKETING_FUNNEL_OFFER_NAME } from '@/lib/meta-marketing'
 import type { CheckoutLeadWithPaymentMethod } from '@/types/database'
 
 const FACEBOOK_PAGE_USERNAME = 'WebNegosyoOfficial'
@@ -21,6 +24,23 @@ export function ConfirmationContent({ lead }: ConfirmationContentProps) {
   const [proofUrl, setProofUrl] = useState(lead.payment_proof_url ?? '')
 
   const paymentMethod = lead.platform_payment_methods
+
+  useEffect(() => {
+    const pendingLead = consumePendingMetaLead(lead.reference_number)
+    if (!pendingLead) {
+      return
+    }
+
+    trackMetaStandardEvent(
+      'Lead',
+      {
+        content_name: MARKETING_FUNNEL_OFFER_NAME,
+        value: pendingLead.value,
+        currency: pendingLead.currency,
+      },
+      { eventId: pendingLead.eventId }
+    )
+  }, [lead.reference_number])
 
   const handleCopyRef = async () => {
     await navigator.clipboard.writeText(lead.reference_number)
@@ -100,6 +120,7 @@ export function ConfirmationContent({ lead }: ConfirmationContentProps) {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      <MetaPageTracker />
       {/* Header */}
       <header className="border-b bg-white">
         <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-4">

@@ -1,5 +1,6 @@
 'use server'
 
+import { cookies, headers } from 'next/headers'
 import {
   createCheckoutLead,
   getCheckoutLeads,
@@ -17,6 +18,11 @@ import {
   deletePlatformPaymentMethod,
   reorderPlatformPaymentMethods,
 } from '@/lib/checkout-leads/platform-payment-methods-service'
+import { sendMetaLeadEvent } from '@/lib/meta-conversions'
+import {
+  MARKETING_FUNNEL_CURRENCY,
+  MARKETING_FUNNEL_VALUE,
+} from '@/lib/meta-marketing'
 import { createClient } from '@/lib/supabase/server'
 import type { CheckoutLeadStatus } from '@/types/database'
 import { captureCheckoutLeadCreated } from '@/lib/posthog'
@@ -52,6 +58,10 @@ export async function submitCheckoutForm(input: {
   business_name: string
   notes?: string
   selected_payment_method_id: string
+  meta?: {
+    eventId?: string
+    eventSourceUrl?: string
+  }
 }) {
   const result = await createCheckoutLead(input)
 
@@ -64,6 +74,31 @@ export async function submitCheckoutForm(input: {
       referenceNumber: result.data.reference_number,
       amount: result.data.amount ?? 3899,
     }).catch(() => {})
+
+    const requestCookies = await cookies()
+    const requestHeaders = await headers()
+    const forwardedFor = requestHeaders.get('x-forwarded-for')
+    const clientIpAddress = forwardedFor?.split(',')[0]?.trim() ?? null
+    const clientUserAgent = requestHeaders.get('user-agent')
+    const fbc = requestCookies.get('_fbc')?.value ?? null
+    const fbp = requestCookies.get('_fbp')?.value ?? null
+
+    await sendMetaLeadEvent({
+      eventId: input.meta?.eventId ?? `lead_${result.data.reference_number}`,
+      eventSourceUrl: input.meta?.eventSourceUrl,
+      email: input.email,
+      phone: input.phone,
+      name: input.name,
+      value: result.data.amount ?? MARKETING_FUNNEL_VALUE,
+      currency: MARKETING_FUNNEL_CURRENCY,
+      clientIpAddress,
+      clientUserAgent,
+      fbc,
+      fbp,
+      externalId: result.data.id ?? result.data.reference_number,
+    }).catch((error) => {
+      console.error('[Meta] Failed to send lead event:', error instanceof Error ? error.message : error)
+    })
   }
 
   return result

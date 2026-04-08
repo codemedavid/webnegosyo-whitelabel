@@ -10,6 +10,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { submitCheckoutForm, fetchActivePlatformPaymentMethods } from '@/app/actions/checkout-leads'
+import { generateMetaEventId, storePendingMetaLead } from '@/lib/meta-browser'
+import {
+  MARKETING_FUNNEL_CURRENCY,
+  MARKETING_FUNNEL_VALUE,
+} from '@/lib/meta-marketing'
 import type { PlatformPaymentMethod } from '@/types/database'
 
 const checkoutFormSchema = z.object({
@@ -90,6 +95,7 @@ export function CheckoutForm() {
 
     setIsSubmitting(true)
     try {
+      const metaEventId = generateMetaEventId('lead')
       const result = await submitCheckoutForm({
         name: formData.name,
         email: formData.email,
@@ -97,6 +103,10 @@ export function CheckoutForm() {
         business_name: formData.businessName,
         selected_payment_method_id: formData.paymentMethodId,
         notes: formData.notes || undefined,
+        meta: {
+          eventId: metaEventId,
+          eventSourceUrl: window.location.href,
+        },
       })
 
       if (result.error) {
@@ -105,6 +115,12 @@ export function CheckoutForm() {
       }
 
       if (result.data) {
+        storePendingMetaLead({
+          eventId: metaEventId,
+          referenceNumber: result.data.reference_number,
+          value: result.data.amount ?? MARKETING_FUNNEL_VALUE,
+          currency: MARKETING_FUNNEL_CURRENCY,
+        })
         router.push(`/checkout/confirmation/${result.data.reference_number}`)
       }
     } catch {

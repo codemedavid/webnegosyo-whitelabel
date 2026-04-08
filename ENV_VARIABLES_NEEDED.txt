@@ -50,6 +50,13 @@ PLATFORM_ROOT_DOMAIN=yourdomain.com
 NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME=dxyz123abc
 NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET=whitelabel-uploads
 
+# Meta Pixel + Conversions API (landing page funnel only)
+NEXT_PUBLIC_META_PIXEL_ID=your_meta_pixel_id_here
+META_CONVERSIONS_API_ACCESS_TOKEN=your_conversions_api_access_token_here
+META_GRAPH_API_VERSION=v24.0
+# Optional: use while validating events in Events Manager
+META_TEST_EVENT_CODE=
+
 # Mapbox (NEW - for address autocomplete)
 NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN=your_mapbox_access_token_here
 
@@ -138,4 +145,3 @@ NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_google_maps_api_key_here
 Note: Google Places has better coverage of commercial establishments,
 shopping malls, and landmarks in Philippines. Use as fallback when
 Mapbox doesn't find specific places.
-

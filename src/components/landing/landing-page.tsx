@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
 import Image from 'next/image'
 import { Check, ChevronDown, ChevronRight, Play, UtensilsCrossed } from 'lucide-react'
+import { MetaPageTracker } from '@/components/marketing/meta-page-tracker'
+import { MARKETING_FUNNEL_OFFER_NAME } from '@/lib/meta-marketing'
 
 const CHECKOUT_URL = '/checkout'
 const BRAND = '#ea580c'
@@ -495,6 +497,15 @@ function Footer() {
 export function LandingPage() {
   return (
     <div className="min-h-screen" style={{ backgroundColor: DARK_BG }}>
+      <MetaPageTracker
+        standardEvent={{
+          name: 'ViewContent',
+          parameters: {
+            content_name: MARKETING_FUNNEL_OFFER_NAME,
+            content_category: 'Marketing Landing Page',
+          },
+        }}
+      />
       <AnnouncementBanner />
       <HeroSection />
 

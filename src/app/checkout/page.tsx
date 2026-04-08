@@ -1,4 +1,10 @@
 import { CheckoutForm } from '@/components/landing/checkout-form'
+import { MetaPageTracker } from '@/components/marketing/meta-page-tracker'
+import {
+  MARKETING_FUNNEL_CURRENCY,
+  MARKETING_FUNNEL_OFFER_NAME,
+  MARKETING_FUNNEL_VALUE,
+} from '@/lib/meta-marketing'
 import { ArrowLeft, Check, Shield } from 'lucide-react'
 import Link from 'next/link'
 
@@ -23,6 +29,16 @@ const INCLUDED_FEATURES = [
 export default async function CheckoutPage() {
   return (
     <div className="min-h-screen" style={{ backgroundColor: '#0a0a0a' }}>
+      <MetaPageTracker
+        standardEvent={{
+          name: 'InitiateCheckout',
+          parameters: {
+            content_name: MARKETING_FUNNEL_OFFER_NAME,
+            currency: MARKETING_FUNNEL_CURRENCY,
+            value: MARKETING_FUNNEL_VALUE,
+          },
+        }}
+      />
       {/* Top bar */}
       <div className="border-b border-white/6 py-4 px-6">
         <div className="max-w-4xl mx-auto flex items-center justify-between">
