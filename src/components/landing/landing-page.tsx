@@ -158,7 +158,7 @@ function HeroSection() {
 
         <div className="relative mx-auto mt-8 w-full max-w-[580px] overflow-hidden rounded-2xl border border-white/8" style={{ aspectRatio: '16/9' }}>
           <iframe
-            src="https://www.youtube.com/embed/q1GZEDwFLv8?rel=0"
+            src="https://www.youtube.com/embed/-_qvKvSGLXI?rel=0"
             title="Smart Menu System"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
