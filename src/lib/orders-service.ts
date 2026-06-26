@@ -6,6 +6,7 @@ import { cache } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { verifyTenantAdmin } from '@/lib/admin-service'
 import { createConvexServerClient } from '@/lib/convex/server'
+import { resolveConvexDeliveryFields } from '@/lib/convex-delivery-fields'
 import type { Order } from '@/types/database'
 
 export interface OrderWithItems extends Order {
@@ -643,6 +644,14 @@ export async function createOrderConvex(
   if (paymentMethodDetails) mutationArgs.paymentMethodDetails = paymentMethodDetails
   if (deliveryFee) mutationArgs.deliveryFee = deliveryFee
   if (lalamoveQuotationId) mutationArgs.lalamoveQuotationId = lalamoveQuotationId
+
+  // Promote the delivery address out of customerData into the first-class Convex
+  // columns so the Lalamove booking action (which reads order.deliveryAddress)
+  // can dispatch a rider. Without this, "Book Rider" fails on every web order.
+  const deliveryFields = resolveConvexDeliveryFields(convexCustomerData)
+  if (deliveryFields.deliveryAddress) mutationArgs.deliveryAddress = deliveryFields.deliveryAddress
+  if (deliveryFields.deliveryLatitude !== undefined) mutationArgs.deliveryLatitude = deliveryFields.deliveryLatitude
+  if (deliveryFields.deliveryLongitude !== undefined) mutationArgs.deliveryLongitude = deliveryFields.deliveryLongitude
 
   const orderId = await convex.mutation<string>('orders:createOrder', mutationArgs)
 

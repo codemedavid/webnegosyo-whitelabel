@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, useAction } from "convex/react";
 import { FunctionReference } from "convex/server";
 
 // Type-safe wrappers for Convex queries (since we don't have generated types in the main app)
@@ -21,6 +21,10 @@ const getTrendsRef = "analytics:getTrends" as unknown as FunctionReference<"quer
 const getRevenueBreakdownRef = "analytics:getRevenueBreakdown" as unknown as FunctionReference<"query">;
 const getUpsellTrendsRef = "analytics:getUpsellTrends" as unknown as FunctionReference<"query">;
 const updatePaymentStatusRef = "orders:updatePaymentStatus" as unknown as FunctionReference<"mutation">;
+const bookLalamoveRef = "lalamove:bookLalamove" as unknown as FunctionReference<"action">;
+const syncLalamoveStatusRef = "lalamove:syncLalamoveStatus" as unknown as FunctionReference<"action">;
+const cancelLalamoveRef = "lalamove:cancelLalamove" as unknown as FunctionReference<"action">;
+const addLalamovePriorityFeeRef = "lalamove:addLalamovePriorityFee" as unknown as FunctionReference<"action">;
 
 export function useConvexOrders(status?: string) {
   const args = status ? { status } : {};
@@ -89,4 +93,22 @@ export function useConvexUpsellTrends(daysBack: number) {
 
 export function useUpdateConvexPaymentStatus() {
   return useMutation(updatePaymentStatusRef);
+}
+
+// --- Lalamove delivery actions (call the per-tenant Convex Lalamove REST integration) ---
+
+export function useBookLalamove() {
+  return useAction(bookLalamoveRef);
+}
+
+export function useSyncLalamoveStatus() {
+  return useAction(syncLalamoveStatusRef);
+}
+
+export function useCancelLalamove() {
+  return useAction(cancelLalamoveRef);
+}
+
+export function useAddLalamovePriorityFee() {
+  return useAction(addLalamovePriorityFeeRef);
 }

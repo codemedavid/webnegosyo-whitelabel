@@ -5,6 +5,7 @@ import { useSafeAction } from "../lib/hooks";
 import { useAuthStore } from "../stores/auth-store";
 import { DEMO_READONLY_MESSAGE } from "../lib/demo";
 import { colors, typography, spacing, radius } from "../theme/colors";
+import { getLalamoveDeliveryView } from "../lib/lalamove-delivery-view";
 import { Card } from "./Card";
 import { Badge } from "./Badge";
 
@@ -15,8 +16,6 @@ const syncStatusRef = "lalamove:syncLalamoveStatus" as unknown as FunctionRefere
 
 /** Preset priority-fee amounts (PHP) — keeps the picker cross-platform. */
 const PRIORITY_FEE_OPTIONS = ["20", "50", "100"];
-
-const FINAL_STATUSES = new Set(["DELIVERED", "CANCELLED", "COMPLETED", "EXPIRED"]);
 
 interface LalamoveOrderFields {
   _id: string;
@@ -41,14 +40,25 @@ export function LalamoveDeliveryCard({ order }: LalamoveDeliveryCardProps) {
   const syncStatus = useSafeAction(syncStatusRef);
 
   const [busy, setBusy] = React.useState<null | "book" | "sync" | "cancel" | "fee">(null);
+  const autoSyncedRef = React.useRef(false);
 
-  const hasQuotation = !!order.lalamoveQuotationId;
-  const hasOrder = !!order.lalamoveOrderId && String(order.lalamoveOrderId).trim() !== "";
-  const status = order.lalamoveStatus ?? "";
-  const isFinal = FINAL_STATUSES.has(status.toUpperCase());
+  const view = getLalamoveDeliveryView(order);
+  const hasOrder = view.stage === "booked";
+  const isFinal = view.isFinal;
+
+  // Refresh status once when the screen opens on an active booking so the
+  // merchant sees the live driver/status instead of the last-persisted value.
+  React.useEffect(() => {
+    if (!view.shouldAutoSync || autoSyncedRef.current) return;
+    if (useAuthStore.getState().isDemo) return;
+    autoSyncedRef.current = true;
+    void (syncStatus({ orderId: order._id }) as Promise<ActionResult>).catch(() => {
+      // Best-effort background refresh — the Sync button surfaces errors.
+    });
+  }, [view.shouldAutoSync, order._id, syncStatus]);
 
   // Nothing to show if this order never had a Lalamove quotation.
-  if (!hasQuotation && !hasOrder) return null;
+  if (view.stage === "none") return null;
 
   const guardDemo = (): boolean => {
     if (useAuthStore.getState().isDemo) {
@@ -124,14 +134,14 @@ export function LalamoveDeliveryCard({ order }: LalamoveDeliveryCardProps) {
         <>
           <View style={styles.row}>
             <Text style={styles.label}>Status</Text>
-            <Badge label={status || "Booked"} variant="confirmed" />
+            <Badge label={view.statusLabel} variant="confirmed" />
           </View>
-          {order.lalamoveDriverName ? (
+          {view.hasDriver ? (
             <View style={styles.row}>
               <Text style={styles.label}>Driver</Text>
               <Text style={styles.value}>{order.lalamoveDriverName}</Text>
             </View>
-          ) : !isFinal ? (
+          ) : view.isSearchingDriver ? (
             <View style={styles.row}>
               <Text style={styles.label}>Driver</Text>
               <Text style={styles.muted}>Searching…</Text>

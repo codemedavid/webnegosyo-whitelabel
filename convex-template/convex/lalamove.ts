@@ -190,7 +190,17 @@ export const bookLalamove = action({
       orderId: args.orderId,
     });
 
-    if (!order || !order.lalamoveQuotationId || !order.deliveryAddress) {
+    // Older web orders stored the address only inside customerData; fall back to
+    // it so those orders remain bookable even without the deliveryAddress column.
+    const customerDataAddress =
+      order?.customerData && typeof order.customerData === "object"
+        ? (order.customerData as Record<string, unknown>).delivery_address
+        : undefined;
+    const deliveryAddress =
+      order?.deliveryAddress ||
+      (typeof customerDataAddress === "string" ? customerDataAddress : undefined);
+
+    if (!order || !order.lalamoveQuotationId || !deliveryAddress) {
       return { success: false, error: "Order missing delivery details" };
     }
 
@@ -237,7 +247,7 @@ export const bookLalamove = action({
           stopId: stops[stops.length - 1].stopId,
           name: order.customerName,
           phone: normalizePhone(order.customerContact, config.market),
-          remarks: order.deliveryAddress,
+          remarks: deliveryAddress,
         },
       ],
       isPODEnabled: true,

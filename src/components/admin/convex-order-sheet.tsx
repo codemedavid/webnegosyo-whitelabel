@@ -34,6 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { OrderStatusStepper } from "@/components/admin/order-status-stepper";
+import { ConvexLalamoveDelivery } from "@/components/admin/convex-lalamove-delivery";
 import { getOrderScheduledLabel } from "@/lib/advance-order-utils";
 import {
   useConvexOrderById,
@@ -311,47 +312,12 @@ export function ConvexOrderSheet({ orderId, open, onOpenChange }: ConvexOrderShe
                     <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
                     <span>{order.deliveryAddress}</span>
                   </div>
-                  {order.lalamoveStatus && (
-                    <div className="space-y-1.5 rounded-md bg-muted/50 p-2">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">Status</span>
-                        <Badge variant="outline" className="text-[10px]">
-                          {order.lalamoveStatus}
-                        </Badge>
-                      </div>
-                      {order.lalamoveDriverName && (
-                        <div className="flex justify-between text-xs">
-                          <span className="text-muted-foreground">Driver</span>
-                          <span>{order.lalamoveDriverName}</span>
-                        </div>
-                      )}
-                      {order.lalamoveDriverPhone && (
-                        <div className="flex justify-between text-xs">
-                          <span className="text-muted-foreground">Driver Phone</span>
-                          <a
-                            href={`tel:${order.lalamoveDriverPhone}`}
-                            className="text-blue-600 hover:underline"
-                          >
-                            {order.lalamoveDriverPhone}
-                          </a>
-                        </div>
-                      )}
-                      {order.lalamoveTrackingUrl && (
-                        <a
-                          href={order.lalamoveTrackingUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="mt-1 inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"
-                        >
-                          <Globe className="size-3" />
-                          Track Delivery
-                        </a>
-                      )}
-                    </div>
-                  )}
                 </CardContent>
               </Card>
             )}
+
+            {/* Lalamove Delivery — quote, booking, status & driver (Convex actions) */}
+            <ConvexLalamoveDelivery orderId={order._id} order={order} />
 
             {/* Payment Section */}
             <Card>

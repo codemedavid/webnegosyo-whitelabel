@@ -47,7 +47,7 @@ export async function deployConvexToTenantAction(tenantId: string) {
   const { data, error } = await supabase
     .from("tenants")
     .select(
-      "name, convex_deployment_url, convex_deploy_key, lalamove_enabled, lalamove_api_key, lalamove_secret_key, lalamove_market, lalamove_service_type, lalamove_sandbox, lalamove_sender_phone, footer_phone, footer_whatsapp, restaurant_address, restaurant_latitude, restaurant_longitude"
+      "name, convex_deployment_url, convex_deploy_key, lalamove_enabled, lalamove_api_key, lalamove_secret_key, lalamove_market, lalamove_service_type, lalamove_sandbox, lalamove_sender_phone, lalamove_sender_name, footer_phone, footer_whatsapp, restaurant_address, restaurant_latitude, restaurant_longitude"
     )
     .eq("id", tenantId)
     .single();
@@ -104,9 +104,12 @@ export async function deployConvexToTenantAction(tenantId: string) {
       "";
   }
 
-  // Store identity used as the Lalamove sender name + pickup label.
-  if (tenant.name) {
-    configs.restaurant_name = tenant.name;
+  // Store identity used as the Lalamove sender name + pickup label. A merchant
+  // can override it with a dedicated pickup contact name; otherwise the tenant
+  // name is used.
+  const senderName = tenant.lalamove_sender_name || tenant.name;
+  if (senderName) {
+    configs.restaurant_name = senderName;
   }
 
   if (tenant.restaurant_address) {

@@ -100,6 +100,8 @@ export interface Tenant {
   lalamove_sandbox?: boolean;
   // Store pickup contact the driver calls; falls back to footer_phone when null
   lalamove_sender_phone?: string;
+  // Store pickup contact name shown to the driver; falls back to tenant name when null
+  lalamove_sender_name?: string;
   // Restaurant address for delivery pickup
   restaurant_address?: string;
   restaurant_latitude?: number;

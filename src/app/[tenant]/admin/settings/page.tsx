@@ -14,6 +14,7 @@ import { FlashScreenCard } from '@/components/admin/flash-screen-card'
 import { FooterManagerCard } from '@/components/admin/footer/footer-manager-card'
 import { OperatingHoursCard } from '@/components/admin/operating-hours-card'
 import { DeliverySettingsForm } from '@/components/admin/delivery-settings-form'
+import { LalamoveSettingsForm } from '@/components/admin/lalamove-settings-form'
 
 export default async function SettingsPage({
   params,
@@ -425,6 +426,26 @@ export default async function SettingsPage({
           restaurant_address: tenant.restaurant_address ?? '',
           restaurant_latitude: tenant.restaurant_latitude ?? null,
           restaurant_longitude: tenant.restaurant_longitude ?? null,
+        }}
+      />
+
+      {/* Lalamove Delivery */}
+      <LalamoveSettingsForm
+        tenantId={tenant.id}
+        tenantSlug={tenant.slug}
+        hasStoreLocation={
+          tenant.restaurant_latitude != null && tenant.restaurant_longitude != null
+        }
+        initial={{
+          lalamove_enabled: tenant.lalamove_enabled ?? false,
+          lalamove_market: tenant.lalamove_market ?? 'PH',
+          lalamove_service_type: tenant.lalamove_service_type ?? 'MOTORCYCLE',
+          lalamove_sandbox: tenant.lalamove_sandbox ?? true,
+          lalamove_sender_name: tenant.lalamove_sender_name ?? '',
+          lalamove_sender_phone: tenant.lalamove_sender_phone ?? '',
+          // Never send secrets to the client — only whether they exist.
+          has_api_key: Boolean(tenant.lalamove_api_key),
+          has_secret_key: Boolean(tenant.lalamove_secret_key),
         }}
       />
 

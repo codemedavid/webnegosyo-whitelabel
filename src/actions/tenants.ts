@@ -10,6 +10,11 @@ import { z } from 'zod'
 import { verifyTenantAdmin } from '@/lib/admin-service'
 import { normalizeOperatingHours, type OperatingHours } from '@/lib/operating-hours'
 import { convertToTenant } from '@/lib/leads/leads-service'
+import { syncTenantConfig } from '@/lib/convex-deploy'
+import {
+  buildLalamoveUpdate,
+  type LalamoveUpdateInput,
+} from '@/lib/lalamove-settings'
 
 type TenantsInsert = Database['public']['Tables']['tenants']['Insert']
 type TenantsUpdate = Database['public']['Tables']['tenants']['Update']
@@ -470,6 +475,124 @@ export async function updateTenantDeliveryForAdminAction(tenantId: string, input
   }
 
   return { success: true }
+}
+
+// Allow tenant admins to manage their own Lalamove pickup configuration
+// (credentials, market/service, sandbox, pickup contact). Validation + payload
+// shaping live in the pure @/lib/lalamove-settings module so they stay testable.
+export type { LalamoveUpdateInput }
+
+export async function updateTenantLalamoveForAdminAction(
+  tenantId: string,
+  input: LalamoveUpdateInput
+) {
+  // Verify caller is admin of this tenant (or superadmin)
+  await verifyTenantAdmin(tenantId)
+
+  // Read existing credentials with the service-role client so blank-to-keep can
+  // distinguish "not set yet" from "left untouched". Secrets never reach the UI.
+  const admin = createAdminClient()
+  const { data: existingRow, error: readError } = await admin
+    .from('tenants')
+    .select(
+      'name, lalamove_api_key, lalamove_secret_key, footer_phone, footer_whatsapp, convex_deployment_url, convex_deploy_key'
+    )
+    .eq('id', tenantId)
+    .single()
+
+  if (readError || !existingRow) {
+    return { error: 'Could not load current Lalamove settings' }
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const existing = existingRow as Record<string, any>
+
+  const built = buildLalamoveUpdate(input, {
+    hasApiKey: Boolean(existing.lalamove_api_key),
+    hasSecretKey: Boolean(existing.lalamove_secret_key),
+  })
+  if ('error' in built) {
+    return { error: built.error }
+  }
+  const { payload } = built
+
+  // Persist under RLS so the admin only ever touches their own tenant row.
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('tenants')
+    // Cast through unknown to satisfy strict generic constraints if local types differ
+    .update(payload as unknown as never)
+    .eq('id', tenantId)
+    .select('id, slug')
+    .single()
+
+  if (error) {
+    return { error: error.message }
+  }
+
+  // Push the new config to the tenant's Convex deployment so bookings use the
+  // updated pickup contact/credentials immediately. Best-effort: a sync failure
+  // must not fail the save (superadmin redeploy remains the fallback).
+  let convexSynced: boolean | null = null
+  if (existing.convex_deployment_url && existing.convex_deploy_key) {
+    convexSynced = await syncLalamoveConvexConfig(
+      existing.convex_deployment_url,
+      existing.convex_deploy_key,
+      {
+        enabled: payload.lalamove_enabled,
+        apiKey: payload.lalamove_api_key ?? existing.lalamove_api_key ?? '',
+        secretKey: payload.lalamove_secret_key ?? existing.lalamove_secret_key ?? '',
+        market: payload.lalamove_market ?? 'PH',
+        serviceType: payload.lalamove_service_type ?? 'MOTORCYCLE',
+        sandbox: payload.lalamove_sandbox,
+        senderName: payload.lalamove_sender_name || (existing.name as string) || 'Restaurant',
+        senderPhone:
+          payload.lalamove_sender_phone ||
+          (existing.footer_phone as string) ||
+          (existing.footer_whatsapp as string) ||
+          '',
+      }
+    )
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const slug = (data as any)?.slug as string | undefined
+  if (slug) {
+    revalidatePath(`/${slug}/admin/settings`)
+    revalidatePath(`/${slug}/menu`)
+  }
+
+  return { success: true, convexSynced }
+}
+
+// Map persisted Lalamove fields onto the Convex tenantConfig keys the booking
+// action reads (see convex-template/convex/lalamove.ts). senderName overrides
+// restaurant_name so the driver sees the configured pickup contact.
+async function syncLalamoveConvexConfig(
+  deploymentUrl: string,
+  deployKey: string,
+  cfg: {
+    enabled: boolean
+    apiKey: string
+    secretKey: string
+    market: string
+    serviceType: string
+    sandbox: boolean
+    senderName: string
+    senderPhone: string
+  }
+): Promise<boolean> {
+  const configs: Record<string, string> = {
+    restaurant_name: cfg.senderName,
+    lalamove_sender_phone: cfg.senderPhone,
+  }
+  if (cfg.enabled && cfg.apiKey) {
+    configs.lalamove_api_key = cfg.apiKey
+    configs.lalamove_secret_key = cfg.secretKey
+    configs.lalamove_market = cfg.market
+    configs.lalamove_service_type = cfg.serviceType
+    configs.lalamove_sandbox = String(cfg.sandbox)
+  }
+  return syncTenantConfig(deploymentUrl, deployKey, configs)
 }
 
 // Allow tenant admins to update only footer-related fields for their own tenant

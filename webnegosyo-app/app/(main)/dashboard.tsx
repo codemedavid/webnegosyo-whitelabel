@@ -13,6 +13,7 @@ import { ErrorState } from "../../components/ErrorState";
 import { EmptyState } from "../../components/EmptyState";
 import { Badge } from "../../components/Badge";
 import { OrderAlerts } from "../../hooks/useOrderAlerts";
+import { shouldMountOrderAlerts } from "../../lib/order-alerts-visibility";
 import { PeriodSelector } from "../../components/PeriodSelector";
 
 const getDashboardStatsRef = "orders:getDashboardStats" as unknown as FunctionReference<"query">;
@@ -191,7 +192,9 @@ export default function DashboardScreen() {
       {/* New-order alerts (ringtone + notification) only for a real, live
           merchant session — never for the read-only demo, which also keeps the
           native audio module off the demo landing path entirely. */}
-      {!!convexUrl && !isDemo && <OrderAlerts orders={queue?.pending} />}
+      {shouldMountOrderAlerts({ convexUrl, isDemo }) && (
+        <OrderAlerts orders={queue?.pending} />
+      )}
 
       {isDemo && (
         <View style={styles.demoBanner}>
