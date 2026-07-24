@@ -529,6 +529,15 @@ export function getFullCartItemCount(items: CartItem[], bundleItems: CartBundleI
   return regularCount + bundleCount
 }
 
+/**
+ * Whether the cart has no purchasable contents. Used by the checkout page to
+ * decide whether to bounce the customer back to the menu. Bundles count as
+ * contents — a bundle-only cart is NOT empty, so both arrays must be inspected.
+ */
+export function isCheckoutCartEmpty(items: CartItem[], bundleItems: CartBundleItem[]): boolean {
+  return getFullCartItemCount(items, bundleItems) === 0
+}
+
 // ---- Slot-based bundle pricing (re-exported from dedicated module) ----
 export {
   calculateSlotBundleBasePrice,

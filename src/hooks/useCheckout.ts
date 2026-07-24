@@ -17,7 +17,7 @@
 
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, useRef, useMemo } from 'react'
-import { generateMessengerUrl, generateMessengerMessage, generateMessengerDirectUrl, isMessengerRedirectEnabled } from '@/lib/cart-utils'
+import { generateMessengerUrl, generateMessengerMessage, generateMessengerDirectUrl, isMessengerRedirectEnabled, isCheckoutCartEmpty } from '@/lib/cart-utils'
 import { getTenantBySlugClient } from '@/lib/tenants-client'
 import { useBrandingPreviewTenant } from '@/hooks/use-branding-preview'
 import { getEnabledOrderTypesByTenantClient, getCustomerFormFieldsByOrderTypeClient } from '@/lib/order-types-client'
@@ -325,13 +325,15 @@ export function useCheckout(tenantSlug: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderType])
 
-  // Redirect to menu if cart is empty
+  // Redirect to menu if cart is empty. Bundles count as contents, so a
+  // bundle-only cart must NOT trigger the redirect (previously it did because
+  // this only inspected `items`, bouncing bundle-only checkouts to the menu).
   // Don't redirect if checkout is in progress or has completed (prevents race condition with Messenger redirect)
   useEffect(() => {
-    if (!isLoading && !isProcessing && !checkoutComplete && !checkoutCompleteRef.current && items.length === 0) {
+    if (!isLoading && !isProcessing && !checkoutComplete && !checkoutCompleteRef.current && isCheckoutCartEmpty(items, bundleItems)) {
       router.push(`/${tenantSlug}/menu`)
     }
-  }, [items.length, router, tenantSlug, isLoading, isProcessing, checkoutComplete])
+  }, [items, bundleItems, router, tenantSlug, isLoading, isProcessing, checkoutComplete])
 
   // Per-tenant toggle: whether checkout auto-opens Messenger after an order.
   const messengerRedirectEnabled = isMessengerRedirectEnabled(tenant)
