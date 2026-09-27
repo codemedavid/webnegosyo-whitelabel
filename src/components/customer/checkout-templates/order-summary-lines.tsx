@@ -197,7 +197,7 @@ export function OrderSummaryLines({
   variant?: OrderSummaryVariant
 }) {
   const {
-    items, total, deliveryFee, isFetchingDeliveryFee, deliveryFeeAddress, deliveryFeeError,
+    items, total, deliveryFee, isFetchingDeliveryFee, deliveryFeeAddress, deliveryFeeError, retryDeliveryQuote,
     customerData, serviceChargeAmount, grandTotal,
     voucherCodes, voucherPreview, isCheckingVoucher, applyVoucherCode, removeVoucherCode,
   } = checkout
@@ -267,7 +267,17 @@ export function OrderSummaryLines({
       {/* A refused quote has to say why: without this the customer sees a bare
           "—" and no reason their address was turned down. */}
       {showDeliveryError && (
-        <p className={skin.errorText} role="alert">{deliveryFeeError}</p>
+        <div className="space-y-2">
+          <p className={skin.errorText} role="alert">{deliveryFeeError}</p>
+          <button
+            type="button"
+            onClick={retryDeliveryQuote}
+            className="min-h-11 text-sm font-medium underline underline-offset-4"
+            style={{ color: accent }}
+          >
+            Get a new delivery quote
+          </button>
+        </div>
       )}
 
       {serviceChargeAmount > 0 && (

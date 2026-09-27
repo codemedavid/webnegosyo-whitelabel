@@ -37,6 +37,11 @@ jest.mock('@/lib/action-rate-limit', () => ({
   checkActionRateLimit: jest.fn(async () => ({ allowed: true, retryAfterSec: 0 })),
 }))
 
+jest.mock('@/lib/lalamove-booking-claim', () => ({
+  claimLalamoveBooking: jest.fn(async () => ({ success: true })),
+  persistLalamoveBooking: jest.fn(async () => ({ success: true })),
+}))
+
 jest.mock('@/lib/lalamove-service', () => ({
   createLalamoveQuotation: jest.fn(),
   createLalamoveOrder: jest.fn(),
@@ -109,6 +114,7 @@ describe('lalamove server actions', () => {
           return builder
         })
         builder.is = jest.fn(() => builder)
+        builder.or = jest.fn(() => builder)
         builder.update = jest.fn((patch: unknown) => {
           updateMock(table, patch)
           return builder
@@ -443,6 +449,49 @@ describe('lalamove server actions', () => {
   })
 
   describe('createLalamoveOrderAction', () => {
+    test('refuses a missing order before spending the store delivery balance', async () => {
+      tenantRow = { ...TENANT, lalamove_sandbox: true }
+      orderRow = null
+      const { createLalamoveOrderAction } = await import('@/app/actions/lalamove')
+      const service = await import('@/lib/lalamove-service')
+      await createLalamoveOrderAction('t1', 'absent', 'quote-1', '', '', 'Ana', '09171234567')
+      expect(service.createLalamoveOrder).not.toHaveBeenCalled()
+    })
+
+    test('does not book when another web or app caller owns the claim', async () => {
+      tenantRow = { ...TENANT, lalamove_sandbox: true }
+      orderRow = { id: 'order-1', lalamove_order_id: null, lalamove_quotation_id: 'quote-1' }
+      const claim = await import('@/lib/lalamove-booking-claim')
+      ;(claim.claimLalamoveBooking as unknown as jest.Mock<(...args: unknown[]) => Promise<unknown>>)
+        .mockResolvedValueOnce({ success: false, error: 'Booking in progress' })
+      const { createLalamoveOrderAction } = await import('@/app/actions/lalamove')
+      const service = await import('@/lib/lalamove-service')
+      const result = await createLalamoveOrderAction('t1', 'order-1', 'quote-1', '', '', 'Ana', '')
+      expect(result).toEqual({ success: false, error: 'Booking in progress' })
+      expect(service.createLalamoveOrder).not.toHaveBeenCalled()
+    })
+
+    test('reports a booked but unsaved rider and uses the order quotation', async () => {
+      tenantRow = { ...TENANT, lalamove_sandbox: true }
+      orderRow = { id: 'order-1', lalamove_order_id: null, lalamove_quotation_id: 'stored-quote' }
+      const claim = await import('@/lib/lalamove-booking-claim')
+      ;(claim.persistLalamoveBooking as unknown as jest.Mock<(...args: unknown[]) => Promise<unknown>>)
+        .mockResolvedValueOnce({ success: false, error: 'Delivery booked (rider-1), but could not save' })
+      const service = await import('@/lib/lalamove-service')
+      ;(service.createLalamoveOrder as unknown as jest.Mock<(...args: unknown[]) => Promise<unknown>>)
+        .mockImplementation(async () => {
+          expect(claim.claimLalamoveBooking).toHaveBeenCalledWith(expect.anything(), {
+            tenantId: 't1', orderId: 'order-1', quotationId: 'stored-quote',
+          })
+          return { orderId: 'rider-1', status: 'ASSIGNING_DRIVER' }
+        })
+      const { createLalamoveOrderAction } = await import('@/app/actions/lalamove')
+      const result = await createLalamoveOrderAction('t1', 'order-1', 'stale-client-quote', '', '', 'Ana', '')
+      expect(service.createLalamoveOrder).toHaveBeenCalledWith(expect.anything(), 'stored-quote',
+        expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything())
+      expect(result).toEqual({ success: false, error: 'Delivery booked (rider-1), but could not save' })
+    })
+
     test('books with the store phone as recipient when the order carries no customer phone', async () => {
       // The panel forwards order.customer_contact verbatim; when the checkout
       // form had no phone field that is ''. Lalamove refuses '' as a phone.
@@ -450,6 +499,7 @@ describe('lalamove server actions', () => {
       orderRow = {
         id: 'order-1',
         lalamove_order_id: null,
+        lalamove_quotation_id: 'quote-1',
         customer_contact: '',
         customer_data: { delivery_address: '12 Mabini St' },
       }
@@ -471,7 +521,7 @@ describe('lalamove server actions', () => {
 
     test('refuses to book when the store pickup phone is not a usable number', async () => {
       tenantRow = { ...TENANT, lalamove_sandbox: true, lalamove_sender_phone: 'call us' }
-      orderRow = { id: 'order-1', lalamove_order_id: null, customer_contact: '09171234567' }
+      orderRow = { id: 'order-1', lalamove_order_id: null, lalamove_quotation_id: 'quote-1', customer_contact: '09171234567' }
 
       const { createLalamoveOrderAction } = await import('@/app/actions/lalamove')
       const result = await createLalamoveOrderAction('t1', 'order-1', 'quote-1', '', '', 'Ana', '09171234567')

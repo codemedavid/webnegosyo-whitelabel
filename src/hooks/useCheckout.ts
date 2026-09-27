@@ -286,11 +286,13 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
     deliveryFee,
     quotationId,
     quoteSignature,
+    quoteExpiresAt,
     isFetchingDeliveryFee,
     deliveryFeeAddress,
     deliveryOutOfRange,
     deliveryDistanceKm,
     deliveryFeeError,
+    retryDeliveryQuote,
   } = useDeliveryQuote({
     tenant,
     isDeliveryOrder: selectedOrderTypeData?.type === 'delivery',
@@ -307,6 +309,10 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
     // cannot preserve a verified delivery price or book the quoted route.
     if (tenant.lalamove_enabled && tenant.qr_handoff_enabled) {
       toast.error('Lalamove delivery is unavailable with QR checkout. Please choose pickup or contact the store.')
+      return true
+    }
+    if (tenant.lalamove_enabled && quoteExpiresAt !== null && quoteExpiresAt <= Date.now()) {
+      toast.error('Your delivery quote expired. Please get a new delivery quote before continuing.')
       return true
     }
     const message = deliveryFeeError || (deliveryOutOfRange
@@ -1264,6 +1270,7 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
     deliveryOutOfRange,
     deliveryDistanceKm,
     deliveryFeeError,
+    retryDeliveryQuote,
     validDeliveryFee,
     grandTotal,
     orderMinimum,

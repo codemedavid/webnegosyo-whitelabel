@@ -145,4 +145,17 @@ describe.each(DESIGNS)('%s checkout order summary', (_name, Design) => {
 
     expect(screen.getByText(DELIVERY_FEE_ERROR)).toBeInTheDocument()
   })
+
+  it('lets the customer retry a failed or expired delivery quote', () => {
+    const retryDeliveryQuote = jest.fn()
+    renderWithSummary(Design, makeCheckout({
+      deliveryFee: null,
+      deliveryFeeError: DELIVERY_FEE_ERROR,
+      retryDeliveryQuote,
+    }))
+
+    fireEvent.click(screen.getByRole('button', { name: /retry delivery quote/i }))
+
+    expect(retryDeliveryQuote).toHaveBeenCalledTimes(1)
+  })
 })
