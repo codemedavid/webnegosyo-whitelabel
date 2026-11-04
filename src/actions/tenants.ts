@@ -169,6 +169,7 @@ export async function createTenantAction(input: TenantInput, leadId?: string) {
       hide_currency_symbol: parsed.hide_currency_symbol,
       checkout_upsell_enabled: parsed.checkout_upsell_enabled,
       bundles_enabled: parsed.bundles_enabled,
+      beta_designs_enabled: parsed.beta_designs_enabled,
       pairing_rules_enabled: parsed.pairing_rules_enabled,
     // Inventory
     inventory_enabled: parsed.inventory_enabled,
@@ -368,6 +369,7 @@ export async function updateTenantAction(id: string, input: TenantInput) {
     hide_currency_symbol: parsed.hide_currency_symbol,
     checkout_upsell_enabled: parsed.checkout_upsell_enabled,
     bundles_enabled: parsed.bundles_enabled,
+    beta_designs_enabled: parsed.beta_designs_enabled,
     pairing_rules_enabled: parsed.pairing_rules_enabled,
     // Inventory
     inventory_enabled: parsed.inventory_enabled,

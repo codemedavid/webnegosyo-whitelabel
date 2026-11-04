@@ -5596,6 +5596,7 @@ export type Database = {
           background_overlay_color: string | null
           background_overlay_opacity: number | null
           border_color: string | null
+          beta_designs_enabled: boolean
           brand_color: string | null
           bundles_enabled: boolean | null
           button_primary_color: string | null
@@ -5875,6 +5876,7 @@ export type Database = {
           background_overlay_color?: string | null
           background_overlay_opacity?: number | null
           border_color?: string | null
+          beta_designs_enabled?: boolean
           brand_color?: string | null
           bundles_enabled?: boolean | null
           button_primary_color?: string | null
@@ -6154,6 +6156,7 @@ export type Database = {
           background_overlay_color?: string | null
           background_overlay_opacity?: number | null
           border_color?: string | null
+          beta_designs_enabled?: boolean
           brand_color?: string | null
           bundles_enabled?: boolean | null
           button_primary_color?: string | null

@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { verifyTenantPermission } from '@/lib/admin-service'
 import { invalidateTenantCache } from '@/lib/cache'
+import { refuseUnreleasedDesign } from '@/lib/beta-designs-server'
 import type { ProvisioningCtx } from '@/lib/provisioning/context'
 import {
     writeBrandingWithClient,
@@ -35,12 +36,21 @@ export async function saveBrandingAction(
     ctx?: ProvisioningCtx
 ): Promise<SaveBrandingResult> {
     try {
+        // A ProvisioningCtx asserts a superadmin caller (see its definition).
+        let isSuperadmin = Boolean(ctx)
         if (!ctx) {
             // Verify caller is admin of this tenant with store_setup permission
-            await verifyTenantPermission(tenantId, 'store_setup')
+            const { userRole } = await verifyTenantPermission(tenantId, 'store_setup')
+            isSuperadmin = userRole.role === 'superadmin'
         }
 
         const supabase = ctx?.client ?? (await createClient())
+
+        // Beta designs: only superadmins and stores in the beta may pick one.
+        if (!isSuperadmin) {
+            const refusal = await refuseUnreleasedDesign(supabase, tenantId, branding)
+            if (refusal) return { success: false, error: refusal }
+        }
 
         const result = await writeBrandingWithClient(supabase, tenantId, branding)
         if (!result.success) {

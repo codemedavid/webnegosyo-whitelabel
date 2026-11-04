@@ -1,6 +1,9 @@
 import { redirect } from 'next/navigation'
 import { getCachedTenantBySlug } from '@/lib/cache'
-import { getCategoriesByTenant, getMenuItemsByTenant } from '@/lib/admin-service'
+import { getCategoriesByTenant, getCurrentUserRole, getMenuItemsByTenant } from '@/lib/admin-service'
+import { createClient } from '@/lib/supabase/server'
+import { canUseBetaDesigns } from '@/lib/beta-designs'
+import { readBetaDesignsEnabled } from '@/lib/beta-designs-server'
 import type { Category, MenuItem } from '@/types/database'
 import { getProductDetailSettings } from '@/app/actions/product-detail-settings'
 import { BrandingStudio } from '@/components/admin/branding-studio/branding-studio'
@@ -55,6 +58,17 @@ export default async function BrandingStudioPage({
   const productResult = await getProductDetailSettings(tenantData.id)
   const productSettings = productResult.success ? productResult.data : null
 
+  // Beta designs are offered to superadmins and to stores in the beta. The
+  // save action enforces the same rule; this only decides what the picker shows.
+  const [userRole, betaDesignsEnabled] = await Promise.all([
+    getCurrentUserRole(),
+    createClient().then((client) => readBetaDesignsEnabled(client, tenantData.id)),
+  ])
+  const betaDesignAccess = canUseBetaDesigns({
+    isSuperadmin: userRole?.role === 'superadmin',
+    betaDesignsEnabled,
+  })
+
   return (
     <BrandingStudio
       tenant={tenantData}
@@ -64,6 +78,7 @@ export default async function BrandingStudioPage({
       products={products}
       categories={categories}
       sampleMenuItem={sampleMenuItem}
+      canUseBetaDesigns={betaDesignAccess}
     />
   )
 }

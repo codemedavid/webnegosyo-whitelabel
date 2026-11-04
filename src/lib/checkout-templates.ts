@@ -19,6 +19,11 @@ export interface CheckoutTemplateDefinition {
   description: string
   preview: string // Emoji representation
   features: string[]
+  /**
+   * Not released yet: only superadmins and stores in the beta may pick it
+   * (src/lib/beta-designs.ts). Where it is already saved, it still renders.
+   */
+  beta?: boolean
 }
 
 /**
@@ -91,6 +96,7 @@ export const CHECKOUT_TEMPLATES: CheckoutTemplateDefinition[] = [
     name: 'BiteSpeed',
     description: 'Bold one-page fast-food checkout with a sticky place-order bar',
     preview: '🍔',
+    beta: true,
     features: [
       'One-page checkout',
       'Big order cards',

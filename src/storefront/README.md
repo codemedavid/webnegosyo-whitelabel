@@ -55,7 +55,11 @@ pack page (menu | home) — presentation only; reads useStorefrontRuntime()
    - For a fixed bottom bar on phones, render `<StorefrontBottomInset mobilePx={…} />`.
 3. **Register the pages** in `packs/registry.tsx`, using `next/dynamic` so other
    tenants never download them. The `satisfies` clause makes this step mandatory.
-4. **Test it.** `tests/unit/storefront/pack-contract.test.tsx` picks the new pack up
+4. **Ship it as beta** with `beta: true` on its `STOREFRONT_PACKS` entry, and on
+   its pinned checkout design if it has one. Only superadmins, and stores a superadmin
+   opts in with "Beta designs" (`tenants.beta_designs_enabled`), can pick it until
+   you delete the flag. See `src/lib/beta-designs.ts`.
+5. **Test it.** `tests/unit/storefront/pack-contract.test.tsx` picks the new pack up
    automatically: ordering gates, sold-out, branch failure and reaching checkout.
    Add unit tests for any pure helpers, such as the tokens function.
 

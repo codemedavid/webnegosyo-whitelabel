@@ -216,6 +216,8 @@ export interface Tenant {
   checkout_upsell_max_items?: number;
   // Bundles
   bundles_enabled?: boolean;
+  // Beta designs: store may pick unreleased designs (migration 20260923130000)
+  beta_designs_enabled?: boolean;
   // Inventory alerts (migration 20260728120000)
   low_stock_alerts_enabled?: boolean;
   auto_86_enabled?: boolean;

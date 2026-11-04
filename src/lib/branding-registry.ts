@@ -19,6 +19,7 @@ import { CHECKOUT_TEMPLATE_IDS, DEFAULT_CHECKOUT_TEMPLATE } from '@/lib/checkout
 import { CARD_STYLE_FIELDS } from '@/lib/card-style'
 import { STOREFRONT_PACK_IDS, DEFAULT_STOREFRONT_PACK } from '@/lib/storefront-packs'
 import { foldPackSettings, isPackFieldId, packStudioSections } from '@/lib/storefront-pack-studio'
+import { BETA_DESIGN_OPTIONS } from '@/lib/beta-designs'
 
 export type BrandingFieldType = 'color' | 'toggle' | 'select' | 'text' | 'number' | 'note' | 'product' | 'banners' | 'image'
 
@@ -28,6 +29,11 @@ export interface BrandingField {
   type: BrandingFieldType
   /** Select options (first option is not implicitly the default). */
   options?: readonly string[]
+  /**
+   * Select options not released yet. The Studio offers them only to
+   * superadmins and stores in the beta (src/lib/beta-designs.ts).
+   */
+  betaOptions?: readonly string[]
   /** Value used when nothing in draft/tenant/inherit chain is set. */
   default?: string | number | boolean | null
   /** Registry field id this field inherits from when unset. */
@@ -164,7 +170,11 @@ export const BRANDING_SURFACES: BrandingSurface[] = [
       {
         title: 'Storefront design',
         fields: [
-          { ...select('storefront_pack', 'Design', STOREFRONT_PACK_IDS, DEFAULT_STOREFRONT_PACK), columnBacked: true },
+          {
+            ...select('storefront_pack', 'Design', STOREFRONT_PACK_IDS, DEFAULT_STOREFRONT_PACK),
+            columnBacked: true,
+            betaOptions: BETA_DESIGN_OPTIONS.storefront_pack,
+          },
           note('note_storefront_pack', 'Classic storefront is your current single menu page. Other designs add their own home page and pages — preview them here before you publish.'),
         ],
       },
@@ -401,7 +411,12 @@ export const BRANDING_SURFACES: BrandingSurface[] = [
     sections: [
       {
         title: 'Template',
-        fields: [select('checkout_template', 'Layout', CHECKOUT_TEMPLATE_IDS, DEFAULT_CHECKOUT_TEMPLATE)],
+        fields: [
+          {
+            ...select('checkout_template', 'Layout', CHECKOUT_TEMPLATE_IDS, DEFAULT_CHECKOUT_TEMPLATE),
+            betaOptions: BETA_DESIGN_OPTIONS.checkout_template,
+          },
+        ],
       },
       {
         title: 'Colors',

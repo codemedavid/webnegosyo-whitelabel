@@ -110,6 +110,7 @@ function SelectRow({ field, value, onChange, gallery }: FieldRowProps) {
       <div className="flex flex-wrap gap-1.5">
         {(field.options ?? []).map((option) => {
           const isActive = value === option
+          const isBeta = field.betaOptions?.includes(option) ?? false
           return (
             <button
               key={option}
@@ -122,6 +123,11 @@ function SelectRow({ field, value, onChange, gallery }: FieldRowProps) {
               }`}
             >
               {option}
+              {isBeta && (
+                <span className="ml-1.5 rounded-full bg-amber-200 px-1.5 py-px text-[9.5px] font-extrabold uppercase tracking-wide text-amber-900">
+                  Beta
+                </span>
+              )}
             </button>
           )
         })}

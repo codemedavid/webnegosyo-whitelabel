@@ -189,6 +189,8 @@ export const tenantSchema = z.object({
   hide_currency_symbol: z.boolean().default(false),
   checkout_upsell_enabled: z.boolean().default(false),
   bundles_enabled: z.boolean().default(false),
+  // Lets this store's admins pick beta designs (src/lib/beta-designs.ts).
+  beta_designs_enabled: z.boolean().default(false),
   pairing_rules_enabled: z.boolean().default(false),
   // Unified modifier groups: multi-select options with min/max picks
   modifier_groups_enabled: z.boolean().default(false),

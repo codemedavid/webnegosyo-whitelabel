@@ -59,6 +59,7 @@ import {
   type CategoryStudioDraft,
 } from '@/lib/category-studio'
 import { reorderCategoriesAction, updateCategoryAction } from '@/app/actions/categories'
+import { visibleSelectOptions } from '@/lib/beta-designs'
 import { FieldRow } from './field-row'
 import { PreviewFrame } from './preview-frame'
 import { CategoryLayoutPanel } from './category-layout-panel'
@@ -84,6 +85,8 @@ interface BrandingStudioProps {
   categories?: Category[]
   /** A real dish (ideally with a photo) the card-template gallery renders. */
   sampleMenuItem?: MenuItem | null
+  /** Superadmin, or a store in the beta: design pickers offer beta designs. */
+  canUseBetaDesigns?: boolean
 }
 
 /** Stand-in dish for the card gallery when the menu is still empty. */
@@ -100,7 +103,7 @@ const PLACEHOLDER_SAMPLE_ITEM = {
 
 type Draft = Record<string, unknown>
 
-export function BrandingStudio({ tenant, tenantSlug, sampleItemId, productSettings, products = [], categories = [], sampleMenuItem }: BrandingStudioProps) {
+export function BrandingStudio({ tenant, tenantSlug, sampleItemId, productSettings, products = [], categories = [], sampleMenuItem, canUseBetaDesigns = false }: BrandingStudioProps) {
   const productOptions = useMemo(
     () => products.map((p) => ({ value: p.id, label: p.name })),
     [products]
@@ -674,6 +677,14 @@ export function BrandingStudio({ tenant, tenantSlug, sampleItemId, productSettin
                         // edit their real tenant column, even on the mobile tab —
                         // the storefront reads that column directly.
                         const usesMobilePath = !editsTenantColumn(field, isMobile)
+                        const rowValue = usesMobilePath
+                          ? resolveMobileFieldValue(field.id, activeMobileDraft, activeSavedMobile, desktopValue)
+                          : desktopValue
+                        // Beta designs are offered only to superadmins and stores
+                        // in the beta; the row's own value always stays listed.
+                        const rowField = field.betaOptions && field.options
+                          ? { ...field, options: visibleSelectOptions(field.options, field.betaOptions, canUseBetaDesigns, rowValue) }
+                          : field
 
                         return (
                           <div
@@ -684,14 +695,10 @@ export function BrandingStudio({ tenant, tenantSlug, sampleItemId, productSettin
                             }`}
                           >
                           <FieldRow
-                            field={field}
+                            field={rowField}
                             productOptions={productOptions}
                             gallery={galleryContext}
-                            value={
-                              usesMobilePath
-                                ? resolveMobileFieldValue(field.id, activeMobileDraft, activeSavedMobile, desktopValue)
-                                : desktopValue
-                            }
+                            value={rowValue}
                             isSet={usesMobilePath ? isFieldSet(field.id, activeMobileDraft, activeSavedMobile) : desktopIsSet}
                             inheritLabel={usesMobilePath ? 'Desktop' : desktopInherit}
                             onChange={(value) =>

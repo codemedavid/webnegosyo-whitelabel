@@ -17,6 +17,9 @@ describe('branding publish cache refresh', () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {})
     jest.spyOn(console, 'error').mockImplementation(() => {})
     jest.mocked(createClient).mockResolvedValue({} as Awaited<ReturnType<typeof createClient>>)
+    jest.mocked(verifyTenantPermission).mockResolvedValue(
+      { userRole: { role: 'admin', tenant_id: 'tenant-1' } } as Awaited<ReturnType<typeof verifyTenantPermission>>
+    )
   })
 
   afterEach(() => jest.restoreAllMocks())

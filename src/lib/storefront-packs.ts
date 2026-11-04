@@ -35,6 +35,11 @@ export interface StorefrontPackDefinition {
   description: string
   /** Emoji shown in the Studio picker, like the other design registries. */
   preview: string
+  /**
+   * Not released yet: only superadmins and stores in the beta may pick it
+   * (src/lib/beta-designs.ts). Where it is already saved, it still renders.
+   */
+  beta?: boolean
   checkoutEntry: StorefrontCheckoutEntry
   /**
    * Designs this pack pins for surfaces outside its own pages, overriding the
@@ -74,6 +79,7 @@ export const STOREFRONT_PACKS: StorefrontPackDefinition[] = [
     name: 'BiteSpeed',
     description: 'A fast-food ordering site: a home page with hero, deals and best sellers, a quick menu and a one-page checkout.',
     preview: '🍔',
+    beta: true,
     checkoutEntry: 'direct',
     designOverrides: { checkout: 'bitespeed' },
     settingsSchema: PACK_SETTINGS_SCHEMAS.bitespeed,

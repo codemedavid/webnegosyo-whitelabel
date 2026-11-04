@@ -113,6 +113,8 @@ interface TenantFormData {
   flash_screen_feature_enabled: boolean
   // Bundles
   bundles_enabled: boolean
+  // Beta designs
+  beta_designs_enabled: boolean
   inventory_enabled: boolean
   // Multi-branch
   multi_branch_enabled: boolean
@@ -1071,6 +1073,44 @@ function ModifierGroupsFeatureSection({
   )
 }
 
+// Beta Designs Toggle Section
+function BetaDesignsFeatureSection({
+  formData,
+  setFormData,
+  isPending
+}: {
+  formData: TenantFormData
+  setFormData: SetFormData
+  isPending: boolean
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Beta designs</CardTitle>
+        <p className="text-sm text-muted-foreground mt-1">
+          Let this store try storefront and checkout designs that are not released yet (e.g. BiteSpeed)
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="space-y-0.5">
+            <Label htmlFor="beta_designs_enabled">Enable beta designs</Label>
+            <p className="text-sm text-muted-foreground">
+              When enabled, the store&apos;s admins can pick beta designs in the Branding Studio. Superadmins can always pick them.
+            </p>
+          </div>
+          <Switch
+            id="beta_designs_enabled"
+            checked={formData.beta_designs_enabled}
+            onCheckedChange={(checked) => setFormData({ ...formData, beta_designs_enabled: checked })}
+            disabled={isPending}
+          />
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
 // Bundles Feature Toggle Section
 function BundlesFeatureSection({
   formData,
@@ -2004,6 +2044,7 @@ export function TenantFormWrapper({
     flash_screen_feature_enabled: tenant?.flash_screen_feature_enabled ?? false,
     // Bundles
     bundles_enabled: tenant?.bundles_enabled ?? false,
+    beta_designs_enabled: tenant?.beta_designs_enabled ?? false,
     modifier_groups_enabled: tenant?.modifier_groups_enabled ?? false,
     // Inventory
     inventory_enabled: tenant?.inventory_enabled ?? false,
@@ -2100,6 +2141,7 @@ export function TenantFormWrapper({
       flash_screen_feature_enabled: formData.flash_screen_feature_enabled,
       // Bundles
       bundles_enabled: formData.bundles_enabled,
+      beta_designs_enabled: formData.beta_designs_enabled,
       modifier_groups_enabled: formData.modifier_groups_enabled,
       // Inventory
       inventory_enabled: formData.inventory_enabled,
@@ -2304,6 +2346,11 @@ export function TenantFormWrapper({
             isPending={isPending}
           />
           <BundlesFeatureSection
+            formData={formData}
+            setFormData={setFormData}
+            isPending={isPending}
+          />
+          <BetaDesignsFeatureSection
             formData={formData}
             setFormData={setFormData}
             isPending={isPending}
