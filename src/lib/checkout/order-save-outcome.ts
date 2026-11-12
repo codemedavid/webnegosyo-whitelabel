@@ -98,3 +98,18 @@ export function isOrderSaveFailed({ orderSaveFailed, orderSaveNotice }: {
 }): boolean {
   return orderSaveFailed || (orderSaveNotice != null && orderSaveNotice.verdict !== 'saved')
 }
+
+/** Shown on the checkout (no thank-you page) when the save failed: the cart is still there. */
+export const CHECKOUT_RETRY_HINT = 'Your cart is still here. Please try again.'
+
+/**
+ * What the customer reads when the order did not save and the checkout kept
+ * them on the form (thank-you page off, `skipsThankYouPage`). A refusal keeps
+ * the store's own sentence, which names what to change; a failure adds that
+ * the cart is untouched, so trying again is safe (the retry carries the same
+ * `client_order_id`, which the server dedupes on).
+ */
+export function checkoutSaveFailureMessage(notice: OrderSaveNotice): string {
+  if (notice.verdict === 'refused') return notice.message
+  return `${notice.message} ${CHECKOUT_RETRY_HINT}`
+}

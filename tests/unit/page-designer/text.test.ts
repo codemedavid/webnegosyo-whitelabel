@@ -70,6 +70,7 @@ describe('page mode', () => {
     expect(readConfirmationRedirect({})).toEqual({ mode: 'instant', seconds: 5 })
     expect(readConfirmationRedirect({ confirmation_redirect: 'countdown', confirmation_redirect_seconds: 10 })).toEqual({ mode: 'countdown', seconds: 10 })
     expect(readConfirmationRedirect({ confirmation_redirect: 'weird', confirmation_redirect_seconds: 999 })).toEqual({ mode: 'instant', seconds: 5 })
+    expect(readConfirmationRedirect({ confirmation_redirect: 'off' })).toEqual({ mode: 'off', seconds: 5 })
   })
 })
 

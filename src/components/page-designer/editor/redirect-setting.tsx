@@ -10,15 +10,16 @@ import { REDIRECT_SECONDS, type ConfirmationRedirect, type ConfirmationRedirectS
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 
 const MODES: readonly { mode: ConfirmationRedirect; title: string; body: string }[] = [
-  { mode: 'instant', title: 'Skip it', body: 'Go straight to order tracking once the order is saved.' },
+  { mode: 'off', title: 'No thank-you page', body: 'The Complete Order button loads until the order is saved, then opens order tracking.' },
+  { mode: 'instant', title: 'Show it briefly', body: 'Show the thank-you page while the order saves, then open tracking.' },
   { mode: 'countdown', title: 'Show it, then move on', body: 'Show the thank-you page with a countdown, then open tracking.' },
   { mode: 'stay', title: 'Keep it on screen', body: 'Stay on the thank-you page until the customer taps Track order.' },
 ]
 
 /**
  * Thank-you page only: what happens after the order is saved. Messenger
- * hand-off, kiosks and orders that didn't go through always stay on the
- * thank-you page — those customers have something to do there.
+ * hand-off and kiosks always show the thank-you page — those customers have
+ * something to do there (see skipsThankYouPage).
  */
 export function RedirectSetting({ tenantId, initial }: { tenantId: string; initial: ConfirmationRedirectSetting }) {
   const [saved, setSaved] = useState(initial)
@@ -28,7 +29,14 @@ export function RedirectSetting({ tenantId, initial }: { tenantId: string; initi
   const [isOpen, setIsOpen] = useState(false)
   const [isPending, startTransition] = useTransition()
   const isDirty = draft.mode !== saved.mode || (draft.mode === 'countdown' && draft.seconds !== saved.seconds)
-  const summary = saved.mode === 'instant' ? 'Skip to tracking' : saved.mode === 'stay' ? 'Stays on screen' : `Tracking after ${saved.seconds}s`
+  const summary =
+    saved.mode === 'off'
+      ? 'No thank-you page'
+      : saved.mode === 'instant'
+        ? 'Shown briefly'
+        : saved.mode === 'stay'
+          ? 'Stays on screen'
+          : `Tracking after ${saved.seconds}s`
 
   const changeSeconds = (typed: string) => {
     setSecondsText(typed)
@@ -65,7 +73,7 @@ export function RedirectSetting({ tenantId, initial }: { tenantId: string; initi
         <div>
           <DialogTitle className="text-sm font-semibold text-neutral-900">After the order is placed</DialogTitle>
           <DialogDescription className="text-[11px] leading-snug text-neutral-500">
-            Messenger orders, kiosks and orders that didn&apos;t go through always stay on this page.
+            Messenger orders and kiosks always show this page. An order that didn&apos;t go through stays here, or on the checkout when there is no thank-you page.
           </DialogDescription>
         </div>
         <div className="space-y-1.5" role="radiogroup" aria-label="After the order is placed">

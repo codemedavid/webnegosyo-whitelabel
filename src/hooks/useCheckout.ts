@@ -26,17 +26,26 @@
  *  - The confirmation is optimistic, so every refusal the server could make
  *    must be preflighted BEFORE it shows; the Messenger redirect waits on the
  *    save (awaitSaveBeforeRedirect) and never fires for a refused order.
+ *  - With the thank-you page OFF (`skipsThankYouPage`) nothing is optimistic:
+ *    the button spins until the save settles, the cart is cleared only once
+ *    the order is saved, and the summary renders a frozen copy of the cart
+ *    (`leavingCart`) while tracking opens, so it never flashes empty.
  */
 
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, useRef, useMemo } from 'react'
 import { isCheckoutCartEmpty } from '@/lib/cart-utils'
 import { isMessengerEnabledForOrderType, isMessengerRedirectEnabledForOrderType } from '@/lib/messenger-availability'
-import { saveOrderDurably, isOrderSaveRetrySafe } from '@/lib/checkout/durable-order-save'
+import { saveOrderDurably, isOrderSaveRetrySafe, type DurableSaveResult } from '@/lib/checkout/durable-order-save'
 import { awaitSaveBeforeRedirect } from '@/lib/checkout/messenger-redirect-gate'
-import { resolveConfirmationHandoff, resolveTrackingRedirect } from '@/lib/checkout/tracking-redirect'
+import {
+  buildOrderTrackingPath,
+  resolveConfirmationHandoff,
+  resolveTrackingRedirect,
+  skipsThankYouPage,
+} from '@/lib/checkout/tracking-redirect'
 import { readConfirmationRedirect } from '@/lib/page-designer/page-mode'
-import { classifyOrderSave, type OrderSaveNotice } from '@/lib/checkout/order-save-outcome'
+import { checkoutSaveFailureMessage, classifyOrderSave, type OrderSaveNotice } from '@/lib/checkout/order-save-outcome'
 import { useBrandingPreviewTenant, useIsBrandingPreview } from '@/hooks/use-branding-preview'
 import { preflightPresellAction } from '@/app/actions/presell-checkout'
 import { preflightCheckoutStockAction } from '@/app/actions/checkout-stock'
@@ -126,16 +135,15 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
   const router = useRouter()
   // Inside the Branding Studio the checkout is a preview: no order is ever placed.
   const isBrandingPreview = useIsBrandingPreview()
-  const {
-    items,
-    bundleItems,
-    total,
-    clearCart,
-    orderType,
-    setOrderType,
-    messengerPsid,
-    isHydrated: isCartHydrated,
-  } = useCart()
+  const cart = useCart()
+  const { clearCart, orderType, setOrderType, messengerPsid, isHydrated: isCartHydrated } = cart
+  // Set when a saved order is leaving for tracking with no thank-you page: the
+  // live cart is already empty, the page keeps showing what was ordered until
+  // the route changes (see the header).
+  const [leavingCart, setLeavingCart] = useState<Pick<typeof cart, 'items' | 'bundleItems' | 'total'> | null>(null)
+  const items = leavingCart?.items ?? cart.items
+  const bundleItems = leavingCart?.bundleItems ?? cart.bundleItems
+  const total = leavingCart?.total ?? cart.total
 
   // A counter tablet running `?kiosk=1` serves a queue, not a person: it never
   // hands off to Messenger, and it returns itself to the menu after an order.
@@ -872,27 +880,19 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
   }
 
   /**
-   * PHASE 4: save the order in the background, behind the confirmation screen.
-   *
-   * That screen is already showing, so this save is the only thing standing
-   * between the customer's "Order Placed!" and the merchant hearing about it.
-   * It is retried where retrying is proven safe, and the Messenger redirect
-   * waits on the promise stored below.
+   * The order save itself: createOrderAction, retried where retrying is
+   * proven safe (`saveOrderDurably`), with one `client_order_id` per checkout
+   * attempt. Stores the promise for the Messenger redirect and resolves with
+   * the verdict AND the server's reply; it never rejects on a failed save.
    */
-  const saveOrderInBackground = (
+  const startOrderSave = (
     tenantId: string,
     orderTypeId: string,
     normalizedCustomerData: Record<string, string>,
-    handoff: MessengerHandoff
-  ) => {
+    selectedOutletId: string | undefined
+  ): Promise<{ save: DurableSaveResult; result: CreateOrderResult | null }> => {
     const orderItems = buildOrderItemsPayload(items, bundleItems)
     const customerInfo = buildOrderCustomerInfo(normalizedCustomerData)
-
-    // Which branch is taking this order, under either timing: the splash
-    // chooser's stored answer, or the one picked on this very page. Resolved
-    // by useCheckoutOutlet, which returns null for the tenants who never
-    // turned branches on. The server re-validates it regardless.
-    const selectedOutletId = outlet.selectedOutletId ?? undefined
 
     // Compared against the RAW typed address — see resolveQuoteForOrder.
     const quote = resolveQuoteForOrder({
@@ -908,9 +908,6 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
       clientOrderIdRef.current = mintClientOrderId(typeof crypto !== 'undefined' ? crypto : undefined)
     }
     const clientOrderId = clientOrderIdRef.current
-
-    setOrderSaveNotice(null)
-    orderRefusedRef.current = false
 
     // Captured from inside the retry so the success handling below still
     // sees the server's full reply (order id, tokens) rather than just the
@@ -950,7 +947,10 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
           Object.keys(voucherOrderPicks).length > 0 ? voucherOrderPicks : undefined
         )
         saveResult = attemptResult
-        return { success: attemptResult.success, error: attemptResult.error }
+        // `refused` rides along so a deliberate "no" is not re-sent twice more
+        // (saveOrderDurably stops on it). It used to be dropped here, so every
+        // refusal cost the customer the whole 1.6s retry budget.
+        return { success: attemptResult.success, refused: attemptResult.refused, error: attemptResult.error }
       },
       { attempts: isOrderSaveRetrySafe(tenant) ? undefined : 1 }
     )
@@ -959,8 +959,31 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
     // failure is reported through `orderSaveFailed`, not by rejecting.
     orderSavePromiseRef.current = savePromise
 
-    savePromise.then(save => {
-      const result: CreateOrderResult | null = saveResult
+    return savePromise.then(save => ({ save, result: saveResult as CreateOrderResult | null }))
+  }
+
+  /** Which branch is taking this order (null for stores without branches); the server re-validates it. */
+  const currentOutletId = () => outlet.selectedOutletId ?? undefined
+
+  /**
+   * PHASE 4: save the order in the background, behind the confirmation screen.
+   *
+   * That screen is already showing, so this save is the only thing standing
+   * between the customer's "Order Placed!" and the merchant hearing about it.
+   * It is retried where retrying is proven safe, and the Messenger redirect
+   * waits on the promise stored by startOrderSave.
+   */
+  const saveOrderInBackground = (
+    tenantId: string,
+    orderTypeId: string,
+    normalizedCustomerData: Record<string, string>,
+    handoff: MessengerHandoff
+  ) => {
+    const selectedOutletId = currentOutletId()
+    setOrderSaveNotice(null)
+    orderRefusedRef.current = false
+
+    startOrderSave(tenantId, orderTypeId, normalizedCustomerData, selectedOutletId).then(({ save, result }) => {
       if (save.ok && result?.success) {
         handleOrderSaved(tenantId, result, handoff, selectedOutletId)
         return
@@ -1043,8 +1066,7 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
         return
       }
 
-      // ── PHASE 3: Show confirmation screen IMMEDIATELY ─────────────────────
-      setCompletedOrderData(buildCompletedOrderSnapshot({
+      const completedOrder = buildCompletedOrderSnapshot({
         items,
         total,
         // validDeliveryFee, not a truthiness test: free delivery (0) is a fee,
@@ -1061,16 +1083,67 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
         messengerMessage: message,
         messengerUrl: handoff.messengerUrl,
         formFields,
-      }))
+      })
+      const showConfirmation = () => {
+        setCompletedOrderData(completedOrder)
+        // Set ref synchronously BEFORE clearCart to prevent race with cart-empty useEffect
+        checkoutCompleteRef.current = true
+        clearCart()
+        // The table was for this order; the next scan names the next one.
+        clearLinkedTable(window.localStorage, tenantSlug)
+        setCheckoutComplete(true)
+        setIsProcessing(false)
+        toast.success('Order placed! 🎉')
+      }
 
-      // Set ref synchronously BEFORE clearCart to prevent race with cart-empty useEffect
-      checkoutCompleteRef.current = true
-      clearCart()
-      // The table was for this order; the next scan names the next one.
-      clearLinkedTable(window.localStorage, tenantSlug)
-      setCheckoutComplete(true)
-      setIsProcessing(false)
-      toast.success('Order placed! 🎉')
+      // ── Thank-you page OFF: wait on the button, then tracking ─────────────
+      const isThankYouSkipped = skipsThankYouPage({
+        setting: readConfirmationRedirect(tenant),
+        isOrderManagementEnabled: tenant.enable_order_management === true,
+        isKiosk,
+        isMessengerEnabled: messengerEnabled,
+        messengerUrl: handoff.messengerUrl,
+      })
+      if (isThankYouSkipped) {
+        const selectedOutletId = currentOutletId()
+        const { save, result } = await startOrderSave(tenant.id, orderType, normalizedCustomerData, selectedOutletId)
+        if (save.ok && result?.success) {
+          handleOrderSaved(tenant.id, result, handoff, selectedOutletId)
+          const orderId = result.data?.id
+          if (!orderId || !result.trackingToken) {
+            // Saved, but there is no tracking page to open: the thank-you
+            // page is the only screen that can say the order went through.
+            showConfirmation()
+            return
+          }
+          // Freeze what the page shows BEFORE emptying the cart (same render),
+          // so the summary never flashes ₱0 while tracking loads.
+          setLeavingCart({ items, bundleItems, total })
+          checkoutCompleteRef.current = true
+          clearCart()
+          clearLinkedTable(window.localStorage, tenantSlug)
+          toast.success('Order placed! 🎉')
+          // isProcessing stays true: the button keeps loading until tracking opens.
+          router.replace(buildOrderTrackingPath(tenantSlug, orderId, result.trackingToken))
+          return
+        }
+        // Not saved: the customer is still on the checkout with their cart.
+        const notice = classifyOrderSave({
+          success: false,
+          refused: save.refused ?? result?.refused,
+          error: save.error ?? result?.error,
+        })
+        console.error('[Checkout] Order save did not land:', {
+          verdict: notice.verdict,
+          reason: save.error ?? result?.error,
+        })
+        toast.error(checkoutSaveFailureMessage(notice), { duration: 12000 })
+        setIsProcessing(false)
+        return
+      }
+
+      // ── PHASE 3: Show confirmation screen IMMEDIATELY ─────────────────────
+      showConfirmation()
 
       // ── PHASE 4: Save order to DB in background (non-blocking) ───────────
       if (tenant.enable_order_management) {

@@ -9,7 +9,7 @@ import type { BrandingPatchInput } from '@/lib/branding-service'
 import { invalidateTenantCache } from '@/lib/cache'
 import { LIMITS } from '@/lib/hero-builder/constants'
 import { heroDesignV5Schema } from '@/lib/hero-builder/schema'
-import { PAGE_DESIGN_COLUMNS, REDIRECT_SECONDS } from '@/lib/page-designer/page-mode'
+import { CONFIRMATION_REDIRECT_MODES, PAGE_DESIGN_COLUMNS, REDIRECT_SECONDS } from '@/lib/page-designer/page-mode'
 import { isPageLookField, lookConflicts, lookPatch, PAGE_LOOK_SECTIONS } from '@/lib/page-designer/look'
 import { isPageId } from '@/lib/page-designer/pages'
 import type { PageId } from '@/lib/page-designer/types'
@@ -248,12 +248,12 @@ export async function unpublishPageDesignAction(tenantId: string, page: unknown)
 
 const redirectSchema = z
   .object({
-    mode: z.enum(['instant', 'countdown', 'stay']),
+    mode: z.enum(CONFIRMATION_REDIRECT_MODES),
     seconds: z.number().int().min(REDIRECT_SECONDS.min).max(REDIRECT_SECONDS.max),
   })
   .strict()
 
-/** How the thank-you page hands over to tracking (instant, after a countdown, or stay). */
+/** What happens after the order is saved (no thank-you page, instant, after a countdown, or stay). */
 export async function saveConfirmationRedirectAction(tenantId: string, setting: unknown): Promise<PageDesignerActionResult> {
   try {
     const parsed = redirectSchema.safeParse(setting)

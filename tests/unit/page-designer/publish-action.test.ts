@@ -92,6 +92,12 @@ describe('saveConfirmationRedirectAction', () => {
     expect(mockUpdate).toHaveBeenCalledWith({ confirmation_redirect: 'countdown', confirmation_redirect_seconds: 8 })
   })
 
+  it('saves "No thank-you page" (off)', async () => {
+    const result = await (await load()).saveConfirmationRedirectAction('t1', { mode: 'off', seconds: 5 })
+    expect(result.success).toBe(true)
+    expect(mockUpdate).toHaveBeenCalledWith({ confirmation_redirect: 'off', confirmation_redirect_seconds: 5 })
+  })
+
   it.each([
     { mode: 'countdown', seconds: 2 },
     { mode: 'countdown', seconds: 61 },

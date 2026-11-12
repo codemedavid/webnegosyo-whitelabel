@@ -56,7 +56,10 @@ export function hasPageDesign(tenant: TenantLike, page: PageId): boolean {
 
 // ── Thank-you → tracking hand-off ───────────────────────────────────────────
 
-export type ConfirmationRedirect = 'instant' | 'countdown' | 'stay'
+/** Every stored value (the tenants_confirmation_redirect_check constraint lists the same four). */
+export const CONFIRMATION_REDIRECT_MODES = ['off', 'instant', 'countdown', 'stay'] as const
+
+export type ConfirmationRedirect = (typeof CONFIRMATION_REDIRECT_MODES)[number]
 
 export const REDIRECT_SECONDS = { min: 3, max: 60, fallback: 5 } as const
 
@@ -67,13 +70,16 @@ export interface ConfirmationRedirectSetting {
 
 /**
  * How the thank-you page hands over to tracking once the order is saved:
- * `instant` (today: straight to tracking), `countdown` (thank-you page, then
- * tracking after N seconds), `stay` (thank-you page until the customer taps
- * Track order). Unknown/missing values read as `instant`.
+ * `off` (no thank-you page: the Complete Order button spins until the order
+ * is saved, then tracking — the column default since 2026-11-12), `instant`
+ * (the thank-you page shows while the order saves, then tracking),
+ * `countdown` (thank-you page, then tracking after N seconds), `stay`
+ * (thank-you page until the customer taps Track order). Unknown/missing
+ * values read as `instant`, the behaviour every store had before `off`.
  */
 export function readConfirmationRedirect(tenant: TenantLike): ConfirmationRedirectSetting {
   const raw = tenant?.confirmation_redirect
-  const mode: ConfirmationRedirect = raw === 'countdown' || raw === 'stay' ? raw : 'instant'
+  const mode: ConfirmationRedirect = raw === 'off' || raw === 'countdown' || raw === 'stay' ? raw : 'instant'
   const n = Number(tenant?.confirmation_redirect_seconds)
   const seconds = Number.isInteger(n) && n >= REDIRECT_SECONDS.min && n <= REDIRECT_SECONDS.max ? n : REDIRECT_SECONDS.fallback
   return { mode, seconds }

@@ -79,7 +79,42 @@ export function resolveConfirmationHandoff(
   setting: ConfirmationRedirectSetting,
 ): ConfirmationHandoff {
   if (!trackingPath) return NO_HANDOFF
-  if (hasMessengerHandoff(input) || setting.mode === 'instant') return { kind: 'redirect', path: trackingPath }
+  // `off` normally never reaches the thank-you page (see skipsThankYouPage);
+  // when it does — a Messenger order, a save without a tracking link — it
+  // leaves as soon as it can, like `instant`.
+  if (hasMessengerHandoff(input) || setting.mode === 'instant' || setting.mode === 'off') {
+    return { kind: 'redirect', path: trackingPath }
+  }
   if (setting.mode === 'countdown') return { kind: 'countdown', path: trackingPath, seconds: setting.seconds }
   return { kind: 'stay', path: trackingPath }
+}
+
+// ── No thank-you page ───────────────────────────────────────────────────────
+
+export interface SkipThankYouInput {
+  setting: ConfirmationRedirectSetting
+  /** `tenant.enable_order_management`: without it nothing is saved and there is no tracking page. */
+  isOrderManagementEnabled: boolean
+  isKiosk: boolean
+  isMessengerEnabled: boolean
+  /** The resolved m.me link for this order; empty when no page is connected. */
+  messengerUrl: string | null | undefined
+}
+
+/**
+ * The owner turned the thank-you page off (`off`): the checkout keeps its
+ * Complete Order button spinning until the order is SAVED, then replaces
+ * itself with tracking. A refused or failed save leaves the customer on the
+ * checkout with their cart, instead of on an "Order placed!" screen with an
+ * empty one.
+ *
+ * The thank-you page still shows wherever it is the only screen that can do
+ * the job: a kiosk (it returns itself to the menu), a store without order
+ * management (no save, no tracking page) and a Messenger hand-off (the
+ * customer sends the order from it). QR hand-off never reaches this check.
+ */
+export function skipsThankYouPage(input: SkipThankYouInput): boolean {
+  if (input.setting.mode !== 'off') return false
+  if (!input.isOrderManagementEnabled || input.isKiosk) return false
+  return !hasMessengerHandoff(input)
 }
