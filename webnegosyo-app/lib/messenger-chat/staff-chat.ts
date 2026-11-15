@@ -102,21 +102,65 @@ export function newClientId(random: () => number = Math.random): string {
   return id;
 }
 
+export interface SendIds {
+  /** The id this quick action's Send uses until it goes out. */
+  idFor: (sessionId: string, chip: Pick<StaffChip, "card" | "orderId">) => string;
+  /** It went out (or already had): the next Send of the same card is a new tap. */
+  sent: (sessionId: string, chip: Pick<StaffChip, "card" | "orderId">) => void;
+}
+
+/**
+ * One Send id per quick action (this chat, this card, this order) until a send
+ * succeeds. A timed-out send may still have reached the customer; closing the
+ * preview, opening it again and tapping Send is the same tap, so the server
+ * answers "already sent" instead of sending the card twice.
+ */
+export function createSendIds(mint: () => string = newClientId): SendIds {
+  const ids = new Map<string, string>();
+  const keyOf = (sessionId: string, chip: Pick<StaffChip, "card" | "orderId">) => `${sessionId}|${chip.card}|${chip.orderId ?? ""}`;
+  return {
+    idFor: (sessionId, chip) => {
+      const key = keyOf(sessionId, chip);
+      const known = ids.get(key);
+      if (known) return known;
+      const id = mint();
+      ids.set(key, id);
+      return id;
+    },
+    sent: (sessionId, chip) => {
+      ids.delete(keyOf(sessionId, chip));
+    },
+  };
+}
+
 /** Allows for the server's clock being a little behind the phone's. */
 const CLOCK_SLACK_MS = 60_000;
 
 /**
  * Sent replies stay on screen until the chat log shows them: a staff line with
  * the same words, written after Send was tapped. Failed ones stay until retried
- * or dismissed; nothing is dropped silently.
+ * or dismissed; nothing is dropped silently, except one that DID go out: a
+ * send that timed out on the phone but reached the customer is logged as a
+ * staff line from this account (`viewerId`), and offering "Try again" then
+ * would make staff send it twice.
  */
-export function stillPending(pending: readonly PendingReply[], messages: readonly ChatMessage[]): PendingReply[] {
+export function stillPending(
+  pending: readonly PendingReply[],
+  messages: readonly ChatMessage[],
+  viewerId?: string | null,
+): PendingReply[] {
   const logged = messages.filter((message) => message.direction === "staff");
   const used = new Set<string>();
   return pending.filter((reply) => {
-    if (reply.status !== "sent") return true;
+    if (reply.status === "sending") return true;
+    // Only this account's own app line proves a failed one went out (Page Inbox lines name nobody).
+    if (reply.status === "failed" && !viewerId) return true;
     const match = logged.find(
-      (message) => !used.has(message.id) && message.body === reply.text.trim() && message.sentAt >= reply.createdAt - CLOCK_SLACK_MS,
+      (message) =>
+        !used.has(message.id) &&
+        message.body === reply.text.trim() &&
+        message.sentAt >= reply.createdAt - CLOCK_SLACK_MS &&
+        (reply.status === "sent" || message.sentBy === viewerId),
     );
     if (!match) return true;
     used.add(match.id);

@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { verifyWebhookSignature } from '@/lib/facebook-api'
 import { createLogger } from '@/lib/logger'
-import { parseWebhookBody } from '@/lib/messenger/events'
+import { groupEventsByChat, parseWebhookBody } from '@/lib/messenger/events'
 import { handleEvent } from '@/lib/messenger/handle-event'
 import { createWebhookDeps } from '@/lib/messenger/webhook-deps'
 
@@ -42,6 +42,7 @@ export async function GET(request: NextRequest) {
  * subscription off. So: verify the signature (fail closed), answer 200, and do
  * the work after the response (`after`). Each event is handled once
  * (`dedupe.ts`) and on its own: one failing event never stops the rest.
+ * Chats are handled side by side, each chat's events in order.
  * The decisions live in `src/lib/messenger/handle-event.ts`.
  */
 export async function POST(request: NextRequest) {
@@ -72,14 +73,16 @@ export async function POST(request: NextRequest) {
 
   after(async () => {
     const deps = createWebhookDeps()
-    for (const event of events) {
-      try {
-        const outcome = await handleEvent(event, deps)
-        log.debug('event handled', { kind: event.kind, outcome })
-      } catch (error) {
-        console.error('[Webhook] event failed', { kind: event.kind, message: error instanceof Error ? error.message : String(error) })
+    await Promise.all(groupEventsByChat(events).map(async (chat) => {
+      for (const event of chat) {
+        try {
+          const outcome = await handleEvent(event, deps)
+          log.debug('event handled', { kind: event.kind, outcome })
+        } catch (error) {
+          console.error('[Webhook] event failed', { kind: event.kind, message: error instanceof Error ? error.message : String(error) })
+        }
       }
-    }
+    }))
   })
 
   return new NextResponse('OK', { status: 200 })

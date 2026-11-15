@@ -25,6 +25,7 @@ import { TutorialWelcomePopup } from "../../components/tutorial/TutorialWelcomeP
 import { useBranchLanding } from "../../lib/use-branch-landing";
 import { OwlLauncher } from "../../components/assistant/OwlLauncher";
 import { useStockAlertPushRefresh } from "../../lib/merchant-notifications/use-merchant-notifications";
+import { useChatPushRefresh } from "../../lib/messenger-chat/use-chat-push-refresh";
 import { canReadOrders } from "../../lib/staff-permissions";
 
 /**
@@ -68,6 +69,7 @@ export default function MainLayout() {
   // context rules validate selections against.
   useBranchLanding();
   useStockAlertPushRefresh();
+  useChatPushRefresh();
 
   const ctx = useTabVisibilityContext();
   const show = (tab: string) => (isTabOnBar(tab, ctx) ? undefined : null);

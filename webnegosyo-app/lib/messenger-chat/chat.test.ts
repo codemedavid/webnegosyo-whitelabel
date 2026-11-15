@@ -19,6 +19,8 @@ import {
   toChatSession,
   UNKNOWN_CHAT_CUSTOMER,
   type ChatMessage,
+  isChatUnread,
+  accumulateMessages,
 } from "./chat";
 
 const NOW = new Date("2026-11-14T12:00:00+08:00").getTime();
@@ -53,6 +55,8 @@ describe("toChatSession", () => {
       lastMessagePreview: "Pa-order po",
       lastInboundAt: Date.parse("2026-11-14T03:00:00Z"),
       botPausedUntil: null,
+      lastCustomerMessageAt: null,
+      staffReadAt: null,
     });
   });
 
@@ -114,16 +118,60 @@ describe("messengerPsidOf", () => {
 
 describe("hasMessageSinceOrder", () => {
   const order = { createdAt: NOW - 30 * MINUTE, status: "preparing" };
+  const wrote = (minutesAgo: number, readMinutesAgo: number | null = null) => ({
+    lastCustomerMessageAt: NOW - minutesAgo * MINUTE,
+    staffReadAt: readMinutesAgo === null ? null : NOW - readMinutesAgo * MINUTE,
+  });
 
-  it("is true when the customer wrote after ordering", () => {
-    expect(hasMessageSinceOrder({ lastInboundAt: NOW - 5 * MINUTE }, order)).toBe(true);
+  it("is true when the customer wrote after ordering and nobody read it yet", () => {
+    expect(hasMessageSinceOrder(wrote(5), order)).toBe(true);
+    expect(hasMessageSinceOrder(wrote(5, 10), order)).toBe(true);
+  });
+
+  it("is false once someone opened the chat after the message", () => {
+    expect(hasMessageSinceOrder(wrote(5, 1), order)).toBe(false);
+  });
+
+  it("button taps never count: only what the customer wrote does", () => {
+    // A "Confirm order" tap moves last_inbound_at, not last_customer_message_at.
+    expect(hasMessageSinceOrder({ lastCustomerMessageAt: null, staffReadAt: null }, order)).toBe(false);
   });
 
   it("is false for an older message, a finished order, or no chat", () => {
-    expect(hasMessageSinceOrder({ lastInboundAt: NOW - 40 * MINUTE }, order)).toBe(false);
-    expect(hasMessageSinceOrder({ lastInboundAt: NOW - 5 * MINUTE }, { ...order, status: "delivered" })).toBe(false);
-    expect(hasMessageSinceOrder({ lastInboundAt: NOW - 5 * MINUTE }, { ...order, status: "cancelled" })).toBe(false);
+    expect(hasMessageSinceOrder(wrote(40), order)).toBe(false);
+    expect(hasMessageSinceOrder(wrote(5), { ...order, status: "delivered" })).toBe(false);
+    expect(hasMessageSinceOrder(wrote(5), { ...order, status: "cancelled" })).toBe(false);
     expect(hasMessageSinceOrder(null, order)).toBe(false);
+  });
+});
+
+describe("isChatUnread", () => {
+  it("is unread while the customer's newest message is after the team's last read", () => {
+    expect(isChatUnread({ lastCustomerMessageAt: NOW, staffReadAt: null })).toBe(true);
+    expect(isChatUnread({ lastCustomerMessageAt: NOW, staffReadAt: NOW - MINUTE })).toBe(true);
+    expect(isChatUnread({ lastCustomerMessageAt: NOW - MINUTE, staffReadAt: NOW })).toBe(false);
+    expect(isChatUnread({ lastCustomerMessageAt: null, staffReadAt: null })).toBe(false);
+    expect(isChatUnread(null)).toBe(false);
+  });
+
+  it("reads the two columns off a session row", () => {
+    const session = toChatSession({ id: "s1", psid: "1", last_customer_message_at: "2026-11-16T01:00:00Z", staff_read_at: "2026-11-16T00:59:00Z" });
+    expect(session).toMatchObject({ lastCustomerMessageAt: Date.parse("2026-11-16T01:00:00Z"), staffReadAt: Date.parse("2026-11-16T00:59:00Z") });
+    expect(isChatUnread(session)).toBe(true);
+  });
+});
+
+describe("accumulateMessages", () => {
+  const msg = (id: string, sentAt: number, body = id) => ({ id, direction: "in" as const, kind: "text", body, sentAt });
+  it("keeps lines that fell out of the newest page, each once, oldest first", () => {
+    const first = accumulateMessages([], [msg("b", 2), msg("c", 3)]);
+    const polled = accumulateMessages(first, [msg("c", 3), msg("d", 4)]);
+    expect(polled.map((line) => line.id)).toEqual(["b", "c", "d"]);
+    expect(accumulateMessages([msg("a", 1)], polled).map((line) => line.id)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("a re-read line keeps its newest copy", () => {
+    expect(accumulateMessages([msg("a", 1, "old")], [msg("a", 1, "new")])[0].body).toBe("new");
   });
 });
 
@@ -199,6 +247,7 @@ describe("describeOrderChat", () => {
     last_name: "Cruz",
     profile_pic_url: "https://example.com/a.jpg",
     last_inbound_at: new Date(NOW - 5 * MINUTE).toISOString(),
+    last_customer_message_at: new Date(NOW - 5 * MINUTE).toISOString(),
   });
   const order = { customerName: "Table 4", customerData: { messenger_psid: "123" }, createdAt: NOW - 30 * MINUTE, status: "preparing" };
 

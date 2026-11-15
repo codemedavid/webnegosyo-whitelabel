@@ -48,10 +48,16 @@ export async function touchSession(input: {
   pageId: string
   psid: string
   now: Date
-  /** True for anything the customer did (opens the 24h window). */
-  isInbound: boolean
+  /**
+   * When the customer did something (opens Meta's 24h window): Meta's event
+   * time. Null for staff echoes. A late event (a webhook retried minutes
+   * later) only ever moves the window forward.
+   */
+  inboundAt: Date | null
 }): Promise<MessengerSession | null> {
   const nowIso = input.now.toISOString()
+  const inboundAt = input.inboundAt
+  const isFresh = inboundAt !== null && input.now.getTime() - inboundAt.getTime() <= LATE_EVENT_MS
   const { data, error } = await messengerDb()
     .from('messenger_sessions')
     .upsert(
@@ -60,7 +66,7 @@ export async function touchSession(input: {
         psid: input.psid,
         page_id: input.pageId,
         updated_at: nowIso,
-        ...(input.isInbound ? { last_inbound_at: nowIso } : {}),
+        ...(inboundAt && isFresh ? { last_inbound_at: inboundAt.toISOString() } : {}),
       } as never,
       { onConflict: 'tenant_id,psid' },
     )
@@ -74,7 +80,22 @@ export async function touchSession(input: {
     console.error('[Messenger] session not written', { psid: maskPsid(input.psid), code: error?.code, message: error?.message })
     return null
   }
-  return toSession(data as SessionRow)
+  const session = toSession(data as SessionRow)
+  if (inboundAt && !isFresh) await moveInboundForward(session.id, inboundAt)
+  return session
+}
+
+/** An event older than this is written forward-only (a separate conditional update). */
+const LATE_EVENT_MS = 2 * 60 * 1000
+
+async function moveInboundForward(sessionId: string, inboundAt: Date): Promise<void> {
+  const iso = inboundAt.toISOString()
+  const { error } = await messengerDb()
+    .from('messenger_sessions')
+    .update({ last_inbound_at: iso } as never)
+    .eq('id', sessionId)
+    .or(`last_inbound_at.is.null,last_inbound_at.lt."${iso}"`)
+  if (error) console.error('[Messenger] late event time not written', { code: error.code })
 }
 
 /** Undefined column / no (tenant_id, psid) unique index: 20261110000421 is not applied yet. */

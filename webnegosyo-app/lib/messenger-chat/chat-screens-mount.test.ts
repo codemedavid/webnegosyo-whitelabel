@@ -33,7 +33,7 @@ describe("Messenger chat screens", () => {
   it("are entered from Orders, only by an account that may read chats", () => {
     const orders = read("app", "(main)", "orders.tsx");
     expect(orders).toMatch(/canReadChats \? \(\s*<IconButton[\s\S]{0,160}router\.push\(CHATS_HREF\)/);
-    expect(orders).toContain("useOrderChats(allOrders)");
+    expect(orders).toContain("useOrderChats(allOrders, { isLive: isOrdersOnScreen })");
     expect(orders).toContain("chat={chatBadges.get(order._id)}");
   });
 
@@ -77,9 +77,9 @@ describe("Messenger chat screens", () => {
 
   it("show where the customer's confirmation stands on the queue and the order", () => {
     const orders = read("app", "(main)", "orders.tsx");
-    expect(orders).toContain("useChatOrderRecords(allOrders)");
+    expect(orders).toContain("useChatOrderRecords(allOrders, { isLive: isOrdersOnScreen })");
     expect(orders).toMatch(/if \(knownChatOrderIds\.has\(order\._id\)[^)]*\)[^{]*\{\s+badge\.chatOrder = chatOrderRecords\.get\(order\._id\) \?\? null;/);
-    expect(read("components", "chat", "OrderChatCard.tsx")).toContain("useChatOrderRecords(orders)");
+    expect(read("components", "chat", "OrderChatCard.tsx")).toContain("useChatOrderRecords(orders, { isLive: isOnScreen })");
     expect(read("lib", "messenger-chat", "client.ts")).toContain('"order_id, state, outcome, summary_sent_at, created_at"');
   });
 

@@ -7,6 +7,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { Alert } from "react-native";
+import { useAuthStore } from "../../stores/auth-store";
 import type { ChatMessage } from "./chat";
 import { newClientId, stillPending, type PendingReply } from "./staff-chat";
 import { sendStaffText, setChatBotPaused } from "./staff-chat-service";
@@ -36,6 +37,8 @@ export function useChatReply({ tenantId, sessionId, messages, onChanged }: ChatR
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<PendingReply[]>([]);
   const [isSwitchingBot, setIsSwitchingBot] = useState(false);
+  // A failed reply that this account's own line shows went out is not offered again.
+  const viewerId = useAuthStore((s) => s.userId);
 
   const sendReply = useCallback(
     async (reply: PendingReply) => {
@@ -81,7 +84,7 @@ export function useChatReply({ tenantId, sessionId, messages, onChanged }: ChatR
     [tenantId, sessionId, isSwitchingBot, onChanged],
   );
 
-  const shown = useMemo(() => stillPending(pending, messages), [pending, messages]);
+  const shown = useMemo(() => stillPending(pending, messages, viewerId), [pending, messages, viewerId]);
 
   return { draft, setDraft, submitDraft, pending: shown, retry, dismiss, isSwitchingBot, switchBot };
 }

@@ -113,6 +113,44 @@ const NOT_SENT_REASONS: Record<string, string> = {
 const CONFIRM_YOURSELF = "If they already said yes, confirm the order yourself.";
 
 /**
+ * Sales this phone saw waiting offline, and when each first showed up synced
+ * with no record yet. A sale rung up offline is older than the grace by the
+ * time it syncs; timed from when it was rung up, it would flash "Couldn't
+ * send" before the server had even had a chance. Keyed by chat + time rung up
+ * (the order's id is not part of the input). The only memory in this file.
+ */
+export interface ChatOrderSightings {
+  sawOffline: (key: string) => void;
+  /** When a sale seen offline first appeared without a record (now, the first time); null = never seen offline. */
+  firstSyncedAt: (key: string, nowMs: number) => number | null;
+}
+
+const MAX_SIGHTINGS = 200;
+
+export function createChatOrderSightings(): ChatOrderSightings {
+  const sightings = new Map<string, number | null>();
+  return {
+    sawOffline: (key) => {
+      if (sightings.has(key)) return;
+      sightings.set(key, null);
+      if (sightings.size > MAX_SIGHTINGS) {
+        const oldest = sightings.keys().next().value;
+        if (oldest !== undefined) sightings.delete(oldest);
+      }
+    },
+    firstSyncedAt: (key, nowMs) => {
+      if (!sightings.has(key)) return null;
+      const known = sightings.get(key);
+      if (typeof known === "number") return known;
+      sightings.set(key, nowMs);
+      return nowMs;
+    },
+  };
+}
+
+const sharedSightings = createChatOrderSightings();
+
+/**
  * Where a chat order stands, for its card and screen. Null for an order that
  * was not rung up for a chat, or one with nothing left to say.
  */
@@ -126,14 +164,18 @@ export function describeChatOrder(
   },
   record: ChatOrderRecord | null | undefined,
   nowMs: number,
+  sightings: ChatOrderSightings = sharedSightings,
 ): ChatOrderStatus | null {
-  if (!chatSessionIdOf(order.customerData)) return null;
+  const sessionId = chatSessionIdOf(order.customerData);
+  if (!sessionId) return null;
+  const sightingKey = `${sessionId}|${order.createdAt}`;
   const isOpen = order.status !== "cancelled" && order.status !== "delivered";
   if (!isOpen) return null;
 
   // Still on this phone: the server has not seen the order, so nothing could
   // have been sent yet. Not "Couldn't send": it goes once the phone is online.
   if (!record && order.offlineSync) {
+    sightings.sawOffline(sightingKey);
     return {
       label: "Saved on this phone",
       tone: "waiting",
@@ -155,7 +197,13 @@ export function describeChatOrder(
   }
 
   if (!record || record.state === "claimed") {
-    return nowMs - order.createdAt < SENDING_GRACE_MS
+    // The grace runs from when the server could first act: the claim, or (no
+    // record yet) when a sale saved offline first showed up synced.
+    const since = Math.max(
+      order.createdAt,
+      record ? record.createdAt ?? 0 : sightings.firstSyncedAt(sightingKey, nowMs) ?? 0,
+    );
+    return nowMs - since < SENDING_GRACE_MS
       ? { label: "Sending to customer", tone: "waiting", detail: "The order summary is on its way to the customer's Messenger." }
       : {
           label: "Couldn't send",

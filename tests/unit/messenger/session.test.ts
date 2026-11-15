@@ -1,6 +1,7 @@
 jest.mock('server-only', () => ({}))
 
 const upserts: Array<{ row: Record<string, unknown>; onConflict: string }> = []
+const updates: Array<{ row: Record<string, unknown>; filter: string }> = []
 let replies: Array<{ data: unknown; error: unknown }> = []
 jest.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
@@ -9,6 +10,10 @@ jest.mock('@/lib/supabase/admin', () => ({
         upsert: (row: Record<string, unknown>, options: { onConflict: string }) => { upserts.push({ row, onConflict: options.onConflict }); return query },
         select: () => query,
         single: async () => replies.shift(),
+        update: (row: Record<string, unknown>) => {
+          const update = { eq: () => update, or: async (filter: string) => { updates.push({ row, filter }); return { error: null } } }
+          return update
+        },
       }
       return query
     },
@@ -17,9 +22,9 @@ jest.mock('@/lib/supabase/admin', () => ({
 
 import { touchSession } from '@/lib/messenger/session'
 
-const input = { tenantId: 't1', pageId: 'page', psid: '24000000000000001', now: new Date('2026-11-10T00:00:00Z'), isInbound: true }
+const input = { tenantId: 't1', pageId: 'page', psid: '24000000000000001', now: new Date('2026-11-10T00:00:00Z'), inboundAt: new Date('2026-11-10T00:00:00Z') }
 
-beforeEach(() => { upserts.length = 0; jest.spyOn(console, 'error').mockImplementation(() => {}) })
+beforeEach(() => { upserts.length = 0; updates.length = 0; jest.spyOn(console, 'error').mockImplementation(() => {}) })
 
 it('keys the session on (store, psid) and stamps the 24h window', async () => {
   replies = [{ data: { id: 's1', bot_paused_until: '2026-11-10T01:00:00Z' }, error: null }]
@@ -42,4 +47,24 @@ it('any other failure: no session (the reply still goes out, without a link toke
   replies = [{ data: null, error: { code: '23505', message: 'duplicate' } }]
   expect(await touchSession(input)).toBeNull()
   expect(upserts).toHaveLength(1)
+})
+
+it("stamps Meta's event time, not when we got to it", async () => {
+  replies = [{ data: { id: 's1', bot_paused_until: null }, error: null }]
+  await touchSession({ ...input, inboundAt: new Date('2026-11-09T23:59:30Z') })
+  expect(upserts[0].row).toMatchObject({ last_inbound_at: '2026-11-09T23:59:30.000Z' })
+  expect(updates).toEqual([])
+})
+
+it('a late event (retried minutes later) only moves the window forward', async () => {
+  replies = [{ data: { id: 's1', bot_paused_until: null }, error: null }]
+  await touchSession({ ...input, inboundAt: new Date('2026-11-09T23:40:00Z') })
+  expect(upserts[0].row).not.toHaveProperty('last_inbound_at')
+  expect(updates).toEqual([{ row: { last_inbound_at: '2026-11-09T23:40:00.000Z' }, filter: 'last_inbound_at.is.null,last_inbound_at.lt."2026-11-09T23:40:00.000Z"' }])
+})
+
+it('a staff echo never opens the window', async () => {
+  replies = [{ data: { id: 's1', bot_paused_until: null }, error: null }]
+  await touchSession({ ...input, inboundAt: null })
+  expect(upserts[0].row).not.toHaveProperty('last_inbound_at')
 })

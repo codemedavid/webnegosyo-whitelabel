@@ -9,6 +9,9 @@ import {
   THREAD_PAGE,
   type ChatDb,
   type DbResult,
+  fetchUnreadCount,
+  markChatRead,
+  fetchWaitingChats,
 } from "./repo";
 
 const ok = (data: unknown): Promise<DbResult> => Promise.resolve({ data, error: null });
@@ -21,6 +24,8 @@ function db(overrides: Partial<ChatDb> = {}): ChatDb {
     messages: () => ok([]),
     chats: () => ok([]),
     chatOrders: () => ok([]),
+    unreadCount: () => ok(0),
+    markRead: () => ok(null),
     ...overrides,
   };
 }
@@ -162,5 +167,29 @@ describe("fetchChatOrders", () => {
     const result = await fetchChatOrders(db({ chatOrders: () => ok([row("o1"), { order_id: "o2", state: "?" }, null]) }), ["o1", "o2"]);
     expect(result.ok && [...result.value.keys()]).toEqual(["o1"]);
     expect(await fetchChatOrders(db({ chatOrders: failed }), ["o1"])).toEqual({ ok: false, reason: "unavailable" });
+  });
+});
+
+describe("unread chats", () => {
+  it("counts what the server counts; a failed read is unavailable, never a stale number", async () => {
+    expect(await fetchUnreadCount(db({ unreadCount: () => ok(3) }), "t1")).toEqual({ ok: true, value: 3 });
+    expect(await fetchUnreadCount(db({ unreadCount: () => ok(null) }), "t1")).toEqual({ ok: true, value: 0 });
+    expect(await fetchUnreadCount(db({ unreadCount: failed }), "t1")).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  it("marking read is true only when the server stored a time (refused = null)", async () => {
+    expect(await markChatRead(db({ markRead: () => ok("2026-11-16T01:00:00+00:00") }), "s1")).toBe(true);
+    expect(await markChatRead(db({ markRead: () => ok(null) }), "s1")).toBe(false);
+    expect(await markChatRead(db({ markRead: failed }), "s1")).toBe(false);
+    expect(await markChatRead(db({ markRead: () => Promise.reject(new Error("offline")) }), "s1")).toBe(false);
+  });
+
+  it("asks for waiting chats only, longest wait first as the server sorts them", async () => {
+    const calls: unknown[][] = [];
+    const result = await fetchWaitingChats(db({
+      chats: (...args) => { calls.push(args); return ok([{ session_id: "s9", needs_reply_since: "2026-11-16T00:00:00Z" }]); },
+    }), "t1");
+    expect(calls).toEqual([["t1", 50, null, true]]);
+    expect(result.ok && result.value.map((entry) => entry.session.id)).toEqual(["s9"]);
   });
 });

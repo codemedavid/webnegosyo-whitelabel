@@ -16,6 +16,7 @@ import {
 import { chatSessionIdOf, describeChatOrder, type ChatOrderStatus } from "../../lib/messenger-chat/chat-order";
 import { useChatOrderRecords, useChatThread, useOrderChats } from "../../lib/messenger-chat/use-chats";
 import { useTickerNow } from "../TickerProvider";
+import { useIsScreenFocused } from "../../lib/query/use-screen-focus";
 
 interface OrderChatCardProps {
   order: {
@@ -40,17 +41,20 @@ interface OrderChatCardProps {
  */
 export function OrderChatCard({ order, style }: OrderChatCardProps) {
   const orders = useMemo(() => [order], [order]);
-  const { byOrderId, isLoading, error, refetch } = useOrderChats(orders);
+  // Live only while this order's screen is in view (it stays mounted behind the tabs).
+  const isOnScreen = useIsScreenFocused();
+  const { byOrderId, isLoading, error, refetch } = useOrderChats(orders, { isLive: isOnScreen });
   // An order staff rang up for a chat names the chat itself, before (and
   // whether or not) the server attached the customer's Messenger id.
   const chatSessionId = chatSessionIdOf(order.customerData);
   const sessionByPsid = byOrderId.get(order._id) ?? null;
   const { thread, isLoading: isThreadLoading, error: threadError, refetch: refetchThread } = useChatThread(
     sessionByPsid?.id ?? chatSessionId,
+    { isLive: isOnScreen },
   );
   // The thread names its customer only when it was asked for by the chat's own id.
   const session = sessionByPsid ?? (chatSessionId ? thread?.session ?? null : null);
-  const { byOrderId: chatOrders, knownOrderIds } = useChatOrderRecords(orders);
+  const { byOrderId: chatOrders, knownOrderIds } = useChatOrderRecords(orders, { isLive: isOnScreen });
   const nowMs = useTickerNow();
 
   const hasPsid = messengerPsidOf(order.customerData) !== null;

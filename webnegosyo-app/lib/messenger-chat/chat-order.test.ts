@@ -9,6 +9,7 @@ import {
   chatOrderCustomerData,
   chatOrderSentNotice,
   chatSessionIdOf,
+  createChatOrderSightings,
   describeChatOrder,
   fillChoicesFor,
   findInChat,
@@ -137,6 +138,35 @@ describe("describeChatOrder", () => {
     expect(describeChatOrder(queued, null, NOW)).toMatchObject({ label: "Saved on this phone", tone: "waiting" });
     // Once the server has its row, the row decides.
     expect(describeChatOrder(queued, record(), NOW)).toMatchObject({ label: "Waiting for customer" });
+  });
+
+  describe("a sale saved offline, just synced (older than the grace, no record yet)", () => {
+    const rungUp = NOW - 30 * 60_000;
+
+    it("gets its two minutes from when it first shows up synced, then says Couldn't send", () => {
+      const sightings = createChatOrderSightings();
+      expect(describeChatOrder(order({ createdAt: rungUp, offlineSync: "queued" }), null, NOW - 5_000, sightings)).toMatchObject({
+        label: "Saved on this phone",
+      });
+      // Synced: the server has not answered yet.
+      expect(describeChatOrder(order({ createdAt: rungUp }), null, NOW, sightings)).toMatchObject({ label: "Sending to customer", tone: "waiting" });
+      expect(describeChatOrder(order({ createdAt: rungUp }), null, NOW + 90_000, sightings)).toMatchObject({ label: "Sending to customer" });
+      expect(describeChatOrder(order({ createdAt: rungUp }), null, NOW + 2 * 60_000, sightings)).toMatchObject({
+        label: "Couldn't send",
+        tone: "attention",
+      });
+    });
+
+    it("a claim the server just took gets its grace from the claim, not from when the sale was rung up", () => {
+      const sightings = createChatOrderSightings();
+      const claimed = record({ state: "claimed", outcome: "claimed", summarySentAt: null, createdAt: NOW - 10_000 });
+      expect(describeChatOrder(order({ createdAt: rungUp }), claimed, NOW, sightings)).toMatchObject({ label: "Sending to customer" });
+      expect(describeChatOrder(order({ createdAt: rungUp }), claimed, NOW + 3 * 60_000, sightings)).toMatchObject({ label: "Couldn't send" });
+    });
+
+    it("an old order this phone never saw offline still says Couldn't send at once", () => {
+      expect(describeChatOrder(order({ createdAt: rungUp }), null, NOW, createChatOrderSightings())).toMatchObject({ label: "Couldn't send" });
+    });
   });
 
   it("says why a summary did not go out", () => {

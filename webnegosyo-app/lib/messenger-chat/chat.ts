@@ -33,6 +33,14 @@ export interface ChatSession {
    * list reads it (`messenger_chats`); absent elsewhere.
    */
   needsReplySince?: number | null;
+  /**
+   * Epoch ms the customer last WROTE something (text, photo; never a button
+   * tap such as "Confirm order"). Null = nothing written yet, or a database
+   * before 20261115120822.
+   */
+  lastCustomerMessageAt: number | null;
+  /** Epoch ms someone on the team last read the chat (opened it here, or answered). Shared by the store. */
+  staffReadAt: number | null;
 }
 
 export interface ChatMessage {
@@ -81,8 +89,20 @@ export function toChatSession(row: unknown, psidOverride?: string): ChatSession 
     lastMessagePreview: text(r.last_message_preview, 120),
     lastInboundAt: time(r.last_inbound_at),
     botPausedUntil: time(r.bot_paused_until),
+    lastCustomerMessageAt: time(r.last_customer_message_at),
+    staffReadAt: time(r.staff_read_at),
     ...(time(r.needs_reply_since) !== null ? { needsReplySince: time(r.needs_reply_since) } : {}),
   };
+}
+
+/**
+ * The customer wrote something nobody on the team has read yet: what the
+ * Chats badge counts (the server counts the same, `messenger_unread_chats`).
+ */
+export function isChatUnread(session: Pick<ChatSession, "lastCustomerMessageAt" | "staffReadAt"> | null | undefined): boolean {
+  const wrote = session?.lastCustomerMessageAt ?? null;
+  if (wrote === null) return false;
+  return wrote > (session?.staffReadAt ?? -Infinity);
 }
 
 /** "Needs a reply · 12 min" for a chat waiting on a person; null when nothing waits. */
@@ -152,6 +172,19 @@ export function orderMessages(messages: readonly ChatMessage[]): ChatMessage[] {
   return unique.sort((a, b) => a.sentAt - b.sentAt);
 }
 
+/**
+ * `current` plus `page`, each line once, oldest first. A re-read of a line
+ * keeps its newest copy. Lines are never dropped: the chat screen polls only
+ * the newest page, and a line that scrolled out of it must stay on screen.
+ */
+export function accumulateMessages(current: readonly ChatMessage[], page: readonly ChatMessage[]): ChatMessage[] {
+  if (page.length === 0) return orderMessages(current);
+  const byId = new Map<string, ChatMessage>();
+  for (const message of current) byId.set(message.id, message);
+  for (const message of page) byId.set(message.id, message);
+  return [...byId.values()].sort((a, b) => a.sentAt - b.sentAt);
+}
+
 /** The PSID a Messenger order carries; null for every other order. */
 export function messengerPsidOf(customerData: Record<string, unknown> | null | undefined): string | null {
   const psid = customerData?.messenger_psid;
@@ -193,16 +226,20 @@ export function isFacebookNameWorthShowing(
 const FINISHED_STATUSES: readonly string[] = ["delivered", "cancelled", "completed"];
 
 /**
- * The customer wrote after this order was placed and the order is still open:
- * staff should read the chat before the food goes out.
+ * The customer WROTE after this order was placed, nobody has read it yet, and
+ * the order is still open: staff should read the chat before the food goes
+ * out. Button taps ("Confirm order", a payment pick) don't count, and opening
+ * the chat clears it (2026-11-16: the badge used to count every tap and never
+ * cleared).
  */
 export function hasMessageSinceOrder(
-  session: Pick<ChatSession, "lastInboundAt"> | null | undefined,
+  session: Pick<ChatSession, "lastCustomerMessageAt" | "staffReadAt"> | null | undefined,
   order: { createdAt: number; status: string },
 ): boolean {
-  if (!session?.lastInboundAt) return false;
+  const wrote = session?.lastCustomerMessageAt ?? null;
+  if (wrote === null) return false;
   if (FINISHED_STATUSES.includes(order.status)) return false;
-  return session.lastInboundAt > order.createdAt;
+  return wrote > order.createdAt && isChatUnread(session);
 }
 
 export interface BotState {
@@ -291,6 +328,8 @@ export const ORDER_CHATS_RESOURCE = "messenger-order-chats";
 export const CHAT_THREAD_RESOURCE = "messenger-chat-thread";
 export const CHATS_RESOURCE = "messenger-chats";
 export const CHAT_ORDERS_RESOURCE = "messenger-chat-orders";
+export const UNREAD_CHATS_RESOURCE = "messenger-unread-chats";
+export const WAITING_CHATS_RESOURCE = "messenger-waiting-chats";
 
 /** What an order card draws for a Messenger order. */
 export interface OrderChatBadge {

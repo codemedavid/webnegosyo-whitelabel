@@ -46,7 +46,12 @@ const mockUseChats = jest.fn();
 const mockUseChatThread = jest.fn();
 const mockCanMakeOrders = jest.fn();
 const mockUseStaffChatTools = jest.fn();
+const mockUseWaitingChats = jest.fn();
+const mockMarkRead = jest.fn();
 jest.mock("../../lib/messenger-chat/use-chats", () => ({
+  useWaitingChats: () => mockUseWaitingChats(),
+  useUnreadChats: () => ({ count: 0, refetch: jest.fn(async () => undefined) }),
+  useMarkChatRead: (chat: unknown, isOnScreen: unknown) => mockMarkRead(chat, isOnScreen),
   useCanReadChats: () => mockCanRead(),
   useCanMakeChatOrders: () => mockCanMakeOrders(),
   useChats: () => mockUseChats(),
@@ -78,6 +83,8 @@ function session(overrides: Partial<ChatSession> = {}): ChatSession {
     lastMessagePreview: "Pa-extra sauce po",
     lastInboundAt: NOW - 2 * 60_000,
     botPausedUntil: null,
+    lastCustomerMessageAt: NOW - 2 * 60_000,
+    staffReadAt: null,
     ...overrides,
   };
 }
@@ -105,6 +112,8 @@ beforeEach(() => {
   mockCanRead.mockReturnValue({ canRead: true, tenantId: "t1" });
   mockNavigate.mockClear();
   mockCanMakeOrders.mockReturnValue(false);
+  mockUseWaitingChats.mockReturnValue({ chats: [], refetch: jest.fn(async () => undefined) });
+  mockMarkRead.mockClear();
   useAuthStore.setState({ tenantId: "t1" });
   mockUseStaffChatTools.mockReturnValue({ tools: openTools(), error: null, isLoading: false, refetch: jest.fn(async () => undefined) });
   mockSendStaffText.mockReset();
@@ -177,6 +186,30 @@ describe("Chats list", () => {
     expect(names).toEqual(["Ben", "Ana C."]);
   });
 
+  it("shows a chat waiting for a person even when it fell off the newest-first page", () => {
+    mockUseWaitingChats.mockReturnValue({
+      chats: [{ session: session({ id: "s9", firstName: "Lito", lastName: null, needsReplySince: NOW - 90 * 60_000, lastMessageAt: NOW - 3 * 86_400_000 }), order: null }],
+      refetch: jest.fn(async () => undefined),
+    });
+    render(<ChatsScreen />);
+    expect(screen.getByText("Lito")).toBeTruthy();
+    expect(screen.getByText("Needs a reply · 1 h")).toBeTruthy();
+  });
+
+  it("marks a chat the customer wrote in since the team read it as unread", () => {
+    mockUseChats.mockReturnValue({
+      ...idle,
+      hasMore: false,
+      chats: [
+        { session: session({ lastCustomerMessageAt: NOW - 60_000, staffReadAt: NOW - 120_000 }), order: null },
+        { session: session({ id: "s2", firstName: "Ben", lastName: null, lastCustomerMessageAt: NOW - 60_000, staffReadAt: NOW }), order: null },
+      ],
+    });
+    render(<ChatsScreen />);
+    expect(screen.getByLabelText(/^Chat with Ana C\.\. Unread\./)).toBeTruthy();
+    expect(screen.getByLabelText(/^Chat with Ben\. /)).toBeTruthy();
+  });
+
   it("is honest about an empty inbox", () => {
     mockUseChats.mockReturnValue({ ...idle, hasMore: false, chats: [] });
     render(<ChatsScreen />);
@@ -195,6 +228,8 @@ describe("Chat screen", () => {
 
     fireEvent.press(screen.getByText("#07"));
     expect(mockPush).toHaveBeenCalledWith("/(main)/order/o1");
+    // Opening the chat marks it read for the whole store.
+    expect(mockMarkRead).toHaveBeenCalledWith(expect.objectContaining({ id: "s1" }), expect.any(Boolean));
 
     fireEvent.press(screen.getByText("Reply in Business Suite"));
     expect(mockOpenExternalUrl).toHaveBeenCalledWith("https://business.facebook.com/latest/inbox/all");

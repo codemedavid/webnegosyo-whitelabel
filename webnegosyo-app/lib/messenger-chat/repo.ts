@@ -34,7 +34,11 @@ export interface ChatDb {
   sessionById(sessionId: string): PromiseLike<DbResult>;
   /** Newest first, `limit` lines, older than `beforeIso` when given. */
   messages(sessionId: string, limit: number, beforeIso: string | null): PromiseLike<DbResult>;
-  chats(tenantId: string, limit: number, beforeIso: string | null): PromiseLike<DbResult>;
+  chats(tenantId: string, limit: number, beforeIso: string | null, waitingOnly?: boolean): PromiseLike<DbResult>;
+  /** Chats whose customer wrote after the team last read them (`messenger_unread_chats`). */
+  unreadCount(tenantId: string): PromiseLike<DbResult>;
+  /** Mark one chat read for the store (`messenger_mark_chat_read`); data = the stored time, or null when refused. */
+  markRead(sessionId: string): PromiseLike<DbResult>;
   /** What happened to the summary of each order rung up for a chat. */
   chatOrders(orderIds: string[]): PromiseLike<DbResult>;
 }
@@ -144,6 +148,36 @@ export async function fetchChats(
   const loaded = rows(result.data);
   const chats = loaded.map(toListEntry).filter((entry): entry is ChatListEntry => entry !== null);
   return { ok: true, value: { chats, hasMore: loaded.length >= CHATS_PAGE } };
+}
+
+export const WAITING_CHATS_PAGE = 50;
+
+/**
+ * Every chat still waiting for a person, longest wait first, however far down
+ * the newest-first list it fell (the list only lifted the ones on its first page).
+ */
+export async function fetchWaitingChats(db: ChatDb, tenantId: string): Promise<ChatRead<ChatListEntry[]>> {
+  const result = await db.chats(tenantId, WAITING_CHATS_PAGE, null, true);
+  if (result.error) return UNAVAILABLE;
+  return { ok: true, value: rows(result.data).map(toListEntry).filter((entry): entry is ChatListEntry => entry !== null) };
+}
+
+/** How many chats the team has not read since the customer wrote. */
+export async function fetchUnreadCount(db: ChatDb, tenantId: string): Promise<ChatRead<number>> {
+  const result = await db.unreadCount(tenantId);
+  if (result.error) return UNAVAILABLE;
+  const count = typeof result.data === "number" ? result.data : Number(result.data);
+  return { ok: true, value: Number.isFinite(count) && count > 0 ? Math.floor(count) : 0 };
+}
+
+/** Mark the chat read for the store. False = refused (not this account's chat) or failed. */
+export async function markChatRead(db: ChatDb, sessionId: string): Promise<boolean> {
+  try {
+    const result = await db.markRead(sessionId);
+    return !result.error && typeof result.data === "string";
+  } catch {
+    return false;
+  }
 }
 
 const CHAT_ORDER_CHUNK = 100;

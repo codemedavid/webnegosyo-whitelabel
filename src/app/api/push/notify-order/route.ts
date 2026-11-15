@@ -18,33 +18,16 @@
  * single device. A whole platform's Android notifications were dropped for
  * months behind that 200 (mismatched FCM project between the build and the
  * EAS credential), reported here as a clean send. See `expo-delivery.ts`.
+ *
+ * The work lives in `src/lib/push/new-order-ring.ts`, shared with the
+ * Messenger Confirm: an order staff saved for a chat customer to confirm is
+ * HELD here (no push, no claim spent) and rings when the customer confirms.
  */
 import { NextRequest, NextResponse } from 'next/server'
-import { createAdminClient } from '@/lib/supabase/admin'
-import {
-  buildExpoPushMessages,
-  parseNotifyOrderPayload,
-  resolveOrderOutletId,
-  selectPushRecipients,
-  type PushTokenRow,
-} from '@/lib/push/order-push'
-import {
-  chaseExpoReceipts,
-  describePushFailures,
-  sendExpoPushMessages,
-} from '@/lib/push/expo-delivery'
-import { afterResponse, pruneStaleTokens, PG_NET_IP_LIMIT, PG_NET_WITHOUT_ADDRESS } from '@/lib/push/push-route-helpers'
+import { parseNotifyOrderPayload } from '@/lib/push/order-push'
+import { ringNewOrder } from '@/lib/push/new-order-ring'
+import { PG_NET_IP_LIMIT, PG_NET_WITHOUT_ADDRESS } from '@/lib/push/push-route-helpers'
 import { refuseOverIpLimit } from '@/lib/http/rate-limit-guard'
-
-interface NotifiableOrderRow {
-  id: string
-  tenant_id: string
-  outlet_id: string | null
-  customer_name: string | null
-  total: number | null
-  item_count: number | null
-  customer_data: unknown
-}
 
 export async function POST(request: NextRequest) {
   const overLimit = await refuseOverIpLimit(request, 'notify-order', PG_NET_IP_LIMIT, PG_NET_WITHOUT_ADDRESS)
@@ -62,89 +45,28 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid payload' }, { status: 400 })
   }
 
-  const admin = createAdminClient()
-
-  const { data: order, error: orderError } = await admin
-    .from('orders')
-    .select('id, tenant_id, outlet_id, customer_name, total, item_count, customer_data')
-    .eq('id', payload.order_id)
-    .maybeSingle<NotifiableOrderRow>()
-
-  if (orderError) {
-    console.error('[notify-order] order read failed:', orderError.message)
-    return NextResponse.json({ error: 'Order read failed' }, { status: 500 })
+  const result = await ringNewOrder({ orderId: payload.order_id, tenantId: payload.tenant_id, holdChatOrders: true })
+  switch (result.outcome) {
+    case 'read_failed':
+      console.error('[notify-order] order read failed:', result.message)
+      return NextResponse.json({ error: 'Order read failed' }, { status: 500 })
+    case 'not_found':
+      return NextResponse.json({ error: 'Order not found' }, { status: 404 })
+    case 'held':
+      return NextResponse.json({ sent: 0, held: true })
+    case 'claim_failed':
+      console.error('[notify-order] claim failed:', result.message)
+      return NextResponse.json({ error: 'Claim failed' }, { status: 500 })
+    case 'duplicate':
+      return NextResponse.json({ sent: 0, duplicate: true })
+    case 'tokens_failed':
+      console.error('[notify-order] token read failed:', result.message)
+      return NextResponse.json({ error: 'Token read failed' }, { status: 500 })
+    case 'sent':
+      // "Accepted", not "delivered": a receipt may still refuse these. Devices
+      // Expo refused outright are excluded, so a total failure reads as 0.
+      return result.sent === 0 && result.refused === 0
+        ? NextResponse.json({ sent: 0 })
+        : NextResponse.json({ sent: result.sent, refused: result.refused })
   }
-  if (!order || order.tenant_id !== payload.tenant_id) {
-    return NextResponse.json({ error: 'Order not found' }, { status: 404 })
-  }
-
-  // Validated, so claim: exactly one send per order, however many times the
-  // trigger (or anyone else) replays the request.
-  const { data: claim, error: claimError } = await admin
-    .from('order_push_notifications')
-    .upsert(
-      { order_id: payload.order_id, tenant_id: payload.tenant_id },
-      { onConflict: 'order_id', ignoreDuplicates: true }
-    )
-    .select('order_id')
-
-  if (claimError) {
-    console.error('[notify-order] claim failed:', claimError.message)
-    return NextResponse.json({ error: 'Claim failed' }, { status: 500 })
-  }
-  if (!claim || claim.length === 0) {
-    return NextResponse.json({ sent: 0, duplicate: true })
-  }
-
-  const { data: tokens, error: tokensError } = await admin
-    .from('push_tokens')
-    .select('token, outlet_id')
-    .eq('tenant_id', order.tenant_id)
-
-  if (tokensError) {
-    console.error('[notify-order] token read failed:', tokensError.message)
-    return NextResponse.json({ error: 'Token read failed' }, { status: 500 })
-  }
-
-  const recipients = selectPushRecipients(
-    (tokens ?? []) as PushTokenRow[],
-    resolveOrderOutletId(order)
-  )
-  if (recipients.length === 0) {
-    return NextResponse.json({ sent: 0 })
-  }
-
-  const messages = buildExpoPushMessages(recipients, {
-    id: order.id,
-    customerName: order.customer_name?.trim() || 'Customer',
-    total: order.total ?? 0,
-    itemCount: order.item_count ?? 1,
-  })
-
-  const { accepted, failures, failedChunks } = await sendExpoPushMessages(messages)
-
-  const ticketRefusals = describePushFailures(failures)
-  if (ticketRefusals) {
-    console.error(`[notify-order] tenant ${order.tenant_id} ticket refusals: ${ticketRefusals}`)
-  }
-  if (failedChunks > 0) {
-    console.error(`[notify-order] ${failedChunks} chunk(s) never reached Expo`)
-  }
-
-  // The receipts settle seconds later and are the ONLY place a provider-side
-  // refusal (MismatchSenderId, and every other Android-wide failure) appears.
-  // Chased after the response so the trigger is not kept waiting for them.
-  await afterResponse(async () => {
-    const receipts = await chaseExpoReceipts(accepted)
-    const all = [...failures, ...receipts.failures]
-    const refusals = describePushFailures(receipts.failures)
-    if (refusals) {
-      console.error(`[notify-order] tenant ${order.tenant_id} receipt refusals: ${refusals}`)
-    }
-    await pruneStaleTokens(admin, all, 'notify-order')
-  })
-
-  // "Accepted", not "delivered": a receipt may still refuse these. Devices
-  // Expo refused outright are excluded, so a total failure reads as 0.
-  return NextResponse.json({ sent: accepted.length, refused: failures.length })
 }

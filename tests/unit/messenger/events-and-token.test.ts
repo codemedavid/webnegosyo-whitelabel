@@ -1,6 +1,6 @@
 jest.mock('server-only', () => ({}))
 
-import { parseWebhookBody } from '@/lib/messenger/events'
+import { groupEventsByChat, parseWebhookBody } from '@/lib/messenger/events'
 import { createMessengerLinkToken, readMessengerLinkToken, MESSENGER_LINK_TTL_SECONDS } from '@/lib/messenger/link-token'
 import { looksLikeMessengerLinkToken } from '@/lib/messenger/link-token-shape'
 
@@ -44,6 +44,27 @@ describe('parseWebhookBody', () => {
       { ...from, timestamp: 2, referral: { ref: 'ORDER_def' } },
     ))
     expect(events?.map((event) => event.kind === 'referral' && event.ref)).toEqual(['ORDER_abc', 'ORDER_def'])
+  })
+
+  it('words typed under an ad / link ref stay a text message; an order ref still wins', () => {
+    const events = parseWebhookBody(body(
+      { ...from, timestamp: 1, message: { mid: 'm1', text: 'pa order po 2 tapsilog', referral: { ref: 'ad-nov', source: 'ADS' } } },
+      { ...from, timestamp: 2, message: { mid: 'm2', text: 'hello', referral: { ref: 'ORDER_abc_1793730000000' } } },
+    ))
+    expect(events?.map((event) => [event.kind, event.kind === 'text' ? event.text : event.kind === 'referral' ? event.ref : null])).toEqual([
+      ['text', 'pa order po 2 tapsilog'],
+      ['referral', 'ORDER_abc_1793730000000'],
+    ])
+    expect(events?.[0].dedupeKey).toBe('mid:m1')
+  })
+
+  it('groups a batch by chat, each chat in order', () => {
+    const events = parseWebhookBody(body(
+      { sender: { id: 'a' }, recipient: { id: 'page' }, timestamp: 1, message: { mid: 'a1', text: 'menu' } },
+      { sender: { id: 'b' }, recipient: { id: 'page' }, timestamp: 2, message: { mid: 'b1', text: 'hi' } },
+      { sender: { id: 'a' }, recipient: { id: 'page' }, timestamp: 3, message: { mid: 'a2', text: 'cart' } },
+    )) ?? []
+    expect(groupEventsByChat(events).map((chat) => chat.map((event) => event.dedupeKey))).toEqual([['mid:a1', 'mid:a2'], ['mid:b1']])
   })
 
   it('drops reads/deliveries and malformed items, keeps the rest', () => {

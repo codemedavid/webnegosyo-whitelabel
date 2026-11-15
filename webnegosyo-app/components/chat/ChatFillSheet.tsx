@@ -36,7 +36,8 @@ interface ChatFillSheetProps {
  */
 export function ChatFillSheet({ visible, sessionId, name, facebookName, onClose, onFill }: ChatFillSheetProps) {
   const insets = useSafeAreaInsets();
-  const { thread, isLoading, error, refetch } = useChatThread(visible ? sessionId : null);
+  // Live while open: the number or address the customer types right now shows up.
+  const { thread, isLoading, error, refetch } = useChatThread(visible ? sessionId : null, { isLive: visible });
   const [picked, setPicked] = useState<{ id: string; choices: ChatFillChoice[] } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 

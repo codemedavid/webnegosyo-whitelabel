@@ -13,6 +13,7 @@ import { getStorefrontMenu } from '@/lib/storefront/storefront-menu'
 import { ORDER_BACKEND_TENANT_COLUMNS, resolveOrderBackend, type OrderBackendTenantFields } from '@/lib/order-backend'
 import type { MessengerRule } from './rules'
 import { buildReplyStore } from './store-view'
+import type { CartStore } from './chat-cart-store'
 import { DEFAULT_MESSAGE_SETTINGS, type MessageSettings } from './messages/registry'
 import { readMessages } from './messages/stored'
 import { readOrderUpdates } from './order-view'
@@ -91,7 +92,7 @@ export async function loadStoreBundle(tenantId: string, now: Date = new Date()):
   ])
 
   const isMenuReady = menu?.status === 'ready'
-  const store = buildReplyStore({
+  const built = buildReplyStore({
     tenant,
     categories: isMenuReady ? menu.categories : [],
     menuItems: isMenuReady ? menu.menuItems : [],
@@ -99,6 +100,8 @@ export async function loadStoreBundle(tenantId: string, now: Date = new Date()):
     appUrl: process.env.NEXT_PUBLIC_APP_URL ?? null,
     now,
   })
+  // Carried on the store itself: the cart readers get the store, not the bundle.
+  const store: CartStore | null = built ? { ...built, isMenuReady } : null
 
   return {
     tenantId: tenant.id,

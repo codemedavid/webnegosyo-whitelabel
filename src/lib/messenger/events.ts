@@ -8,6 +8,7 @@
  */
 
 import { z } from 'zod'
+import { orderIdFromRef } from './ref'
 
 const refSchema = z.object({ ref: z.string().max(2083).optional() }).passthrough()
 
@@ -115,8 +116,14 @@ function toEvent(pageId: string, raw: unknown): InboundEvent | null {
 
   const base = { pageId, psid: item.sender.id, timestamp }
   // A referral wins over the text or Get Started it rides on: an m.me link from
-  // checkout must answer with the order, not with a welcome card.
+  // checkout must answer with the order, not with a welcome card. Any other
+  // ref (an ad, a shared link) riding on words the customer TYPED is just
+  // context: the words are the message, answered and logged as text.
   const ref = item.referral?.ref ?? message?.referral?.ref ?? item.postback?.referral?.ref
+  const typed = message && !message.quick_reply && message.text && message.text.trim().length > 0 ? message.text : null
+  if (ref && typed && !orderIdFromRef(ref)) {
+    return { ...base, kind: 'text', text: typed, dedupeKey: dedupeKeyFor(message?.mid, `msg:${item.sender.id}:${timestamp}`) }
+  }
   if (ref) {
     return { ...base, kind: 'referral', ref, dedupeKey: dedupeKeyFor(message?.mid ?? item.postback?.mid, `ref:${item.sender.id}:${timestamp}:${ref}`) }
   }
@@ -162,4 +169,21 @@ export function parseWebhookBody(body: unknown): InboundEvent[] | null {
     }
   }
   return events.sort((a, b) => a.timestamp - b.timestamp)
+}
+
+/**
+ * One webhook body's events, one list per chat (Page + customer), each in the
+ * order it happened. Chats are answered side by side (one slow Send call no
+ * longer holds up every other customer in the batch, inside the route's time
+ * budget); one chat's events stay in order (a tap after a message).
+ */
+export function groupEventsByChat(events: readonly InboundEvent[]): InboundEvent[][] {
+  const chats = new Map<string, InboundEvent[]>()
+  for (const event of events) {
+    const key = `${event.pageId}\u0000${event.psid}`
+    const list = chats.get(key)
+    if (list) list.push(event)
+    else chats.set(key, [event])
+  }
+  return [...chats.values()]
 }

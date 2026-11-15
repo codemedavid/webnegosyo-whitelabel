@@ -165,6 +165,22 @@ describe('POST /api/push/notify-order', () => {
     expect(messages[0].body).toContain('Ana')
   })
 
+  test('a chat order still waiting for its customer is held: no push, no claim spent', async () => {
+    orderRow = { ...ORDER, status: 'pending', customer_data: { messenger_session_id: '0b0c9d3c-1111-4000-8000-000000000001' } }
+    const response = await post({ order_id: ORDER_ID, tenant_id: TENANT_ID })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ sent: 0, held: true })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(claimAttempts).toBe(0)
+  })
+
+  test('the same chat order once confirmed (a late or replayed call) rings normally', async () => {
+    orderRow = { ...ORDER, status: 'confirmed', customer_data: { messenger_session_id: '0b0c9d3c-1111-4000-8000-000000000001' } }
+    const response = await post({ order_id: ORDER_ID, tenant_id: TENANT_ID })
+    expect(((await response.json()) as { sent: number }).sent).toBe(1)
+    expect(claimAttempts).toBe(1)
+  })
+
   test('a replayed trigger call is a silent no-op', async () => {
     claimInserted = false
     const response = await post({ order_id: ORDER_ID, tenant_id: TENANT_ID })

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { BackHeader } from "../../components/BackHeader";
@@ -14,13 +14,15 @@ import {
   botState,
   chatCustomerName,
   formatChatAge,
+  isChatUnread,
   mergeChatPages,
   needsReplyLabel,
   sortChatsForMonitoring,
 } from "../../lib/messenger-chat/chat";
 import { platformChatDb } from "../../lib/messenger-chat/client";
 import { fetchChats, type ChatListEntry } from "../../lib/messenger-chat/repo";
-import { useCanReadChats, useChats } from "../../lib/messenger-chat/use-chats";
+import { useCanReadChats, useChats, useUnreadChats, useWaitingChats } from "../../lib/messenger-chat/use-chats";
+import { useIsScreenFocused } from "../../lib/query/use-screen-focus";
 import { colors, radius, shadow, spacing, typography } from "../../theme/colors";
 
 // The store's Messenger conversations, newest first, each with the customer's
@@ -33,6 +35,8 @@ const ChatRow = React.memo(function ChatRow({ entry, nowMs }: { entry: ChatListE
   const bot = botState(session, nowMs);
   const status = order ? getStatusMeta(order.status) : null;
   const waiting = needsReplyLabel(session, nowMs);
+  // The customer wrote and nobody on the team has opened the chat since.
+  const isUnread = isChatUnread(session);
 
   return (
     <TouchableOpacity
@@ -40,17 +44,18 @@ const ChatRow = React.memo(function ChatRow({ entry, nowMs }: { entry: ChatListE
       activeOpacity={0.8}
       onPress={() => router.push(chatHref(session.id))}
       accessibilityRole="button"
-      accessibilityLabel={`Chat with ${name}. ${session.lastMessagePreview ?? ""}`}
+      accessibilityLabel={`Chat with ${name}.${isUnread ? " Unread." : ""} ${session.lastMessagePreview ?? ""}`}
     >
       <ChatAvatar name={name} photoUrl={session.photoUrl} size={44} />
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
-          <Text style={styles.name} numberOfLines={1}>
+          <Text style={[styles.name, isUnread && styles.nameUnread]} numberOfLines={1}>
             {name}
           </Text>
-          <Text style={styles.age}>{formatChatAge(session.lastMessageAt, nowMs)}</Text>
+          <Text style={[styles.age, isUnread && styles.ageUnread]}>{formatChatAge(session.lastMessageAt, nowMs)}</Text>
+          {isUnread ? <View style={styles.unreadDot} accessibilityElementsHidden importantForAccessibility="no" /> : null}
         </View>
-        <Text style={styles.preview} numberOfLines={1}>
+        <Text style={[styles.preview, isUnread && styles.previewUnread]} numberOfLines={1}>
           {session.lastMessagePreview ?? "No recent message"}
         </Text>
         {order || bot.isPaused || waiting ? (
@@ -81,26 +86,37 @@ const ChatRow = React.memo(function ChatRow({ entry, nowMs }: { entry: ChatListE
 
 export default function ChatsScreen() {
   const { canRead, tenantId } = useCanReadChats();
-  const { chats, hasMore, isLoading, isRefetching, error, refetch } = useChats();
+  // New chats, "Needs a reply" and unread show up on their own while the list is in view.
+  const isOnScreen = useIsScreenFocused();
+  const { chats, hasMore, isLoading, isRefetching, error, refetch } = useChats(true, { isLive: isOnScreen });
+  const { chats: waitingChats, refetch: refetchWaiting } = useWaitingChats({ isLive: isOnScreen });
+  const { refetch: refetchUnread } = useUnreadChats();
   const nowMs = useTickerNow();
 
-  // Pages after the first live here; a refresh starts over from the newest.
+  // Pages after the first live here. A poll or a focus refresh keeps them (the
+  // first page's copy of a chat wins); only pulling to refresh starts over.
   const [more, setMore] = useState<ChatListEntry[]>([]);
   const [canLoadMore, setCanLoadMore] = useState<boolean | null>(null);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
 
-  useEffect(() => {
+  const refreshAll = useCallback(() => {
+    void refetch();
+    void refetchWaiting();
+    void refetchUnread();
+  }, [refetch, refetchWaiting, refetchUnread]);
+
+  const pullToRefresh = useCallback(() => {
     setMore([]);
     setCanLoadMore(null);
-  }, [chats]);
+    refreshAll();
+  }, [refreshAll]);
 
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-    }, [refetch]),
-  );
+  useFocusEffect(refreshAll);
 
-  const all = useMemo(() => mergeChatPages(chats, more), [chats, more]);
+  // Waiting chats come from their own read, so one that fell below the first
+  // page is still on top and counted.
+  const paged = useMemo(() => mergeChatPages(chats, more), [chats, more]);
+  const all = useMemo(() => mergeChatPages(paged, waitingChats), [paged, waitingChats]);
   // Who waits on a person sits on top, longest wait first.
   const shown = useMemo(() => sortChatsForMonitoring(all), [all]);
   const waitingCount = useMemo(() => all.filter((entry) => entry.session.needsReplySince != null).length, [all]);
@@ -108,7 +124,8 @@ export default function ChatsScreen() {
   const renderRow = useCallback(({ item }: { item: ChatListEntry }) => <ChatRow entry={item} nowMs={nowMs} />, [nowMs]);
 
   const loadMore = useCallback(async () => {
-    const last = all[all.length - 1];
+    // The cursor is the newest-first pages' last row (a waiting chat may be older, and would skip chats).
+    const last = paged[paged.length - 1];
     if (!hasNextPage || isLoadingMore || !tenantId || !last?.session.lastMessageAt) return;
     setIsLoadingMore(true);
     const result = await fetchChats(platformChatDb, tenantId, last.session.lastMessageAt);
@@ -116,7 +133,7 @@ export default function ChatsScreen() {
     if (!result.ok) return;
     setMore((current) => [...current, ...result.value.chats]);
     setCanLoadMore(result.value.hasMore);
-  }, [all, hasNextPage, isLoadingMore, tenantId]);
+  }, [paged, hasNextPage, isLoadingMore, tenantId]);
 
   return (
     <View style={styles.screen}>
@@ -149,7 +166,7 @@ export default function ChatsScreen() {
           }
           onEndReached={() => void loadMore()}
           onEndReachedThreshold={0.4}
-          refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}
+          refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={pullToRefresh} />}
           ListEmptyComponent={
             <EmptyState
               icon="message"
@@ -178,8 +195,12 @@ const styles = StyleSheet.create({
   rowBody: { flex: 1, gap: 2 },
   rowTop: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   name: { ...typography.heading, color: colors.textPrimary, flex: 1 },
+  nameUnread: { fontWeight: "800" },
   age: { ...typography.caption, color: colors.textMuted },
+  ageUnread: { color: colors.accent, fontWeight: "700" },
+  unreadDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
   preview: { ...typography.caption, color: colors.textMuted },
+  previewUnread: { color: colors.textPrimary, fontWeight: "700" },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs, marginTop: spacing.xs },
   chip: { paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.full },
   chipText: { fontSize: 11, fontWeight: "700" },

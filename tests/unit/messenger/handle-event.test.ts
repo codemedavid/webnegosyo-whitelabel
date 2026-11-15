@@ -24,12 +24,12 @@ function harness(options: {
   bundle?: StoreBundle | null; pausedUntil?: Date | null; seen?: boolean; page?: boolean; testerAllowed?: boolean
   cart?: ChatCartLine[]; cartUnreadable?: boolean; orders?: ReplyOrder[]
   firstName?: string | null; profileFetchedAt?: Date | null; fetchedName?: string | null; profileThrows?: boolean
-  tapResult?: ChatOrderTapResult; tapThrows?: boolean
+  tapResult?: ChatOrderTapResult; tapThrows?: boolean; referralOutcome?: string
 } = {}) {
   const taps: Array<{ tenantId: string; psid: string; tap: ChatOrderTap }> = []
   const alerts: Array<{ reason: string; sessionId: string; text: string }> = []
   const cleared: string[] = []
-  const logs: Array<{ sessionId: string; lines: readonly ChatLogLine[] }> = []
+  const logs: Array<{ sessionId: string; lines: readonly ChatLogLine[]; customerWroteAt?: Date | null }> = []
   const profileFetches: string[] = []
   let cart: ChatCartLine[] = options.cart ?? []
   const cartOps: Array<CartOp | null> = []
@@ -49,7 +49,7 @@ function harness(options: {
     loadTakeoverMinutes: async () => (options.bundle === undefined ? bundle() : options.bundle)?.settings.takeoverMinutes ?? 60,
     allowTesterAttempt: async () => options.testerAllowed ?? true,
     touchSession: async (input) => {
-      touches.push({ isInbound: input.isInbound })
+      touches.push({ isInbound: input.inboundAt !== null })
       return {
         id: '0b0c9d3c-1111-4000-8000-000000000001', botPausedUntil: options.pausedUntil ?? null,
         firstName: options.firstName ?? null, profileFetchedAt: options.profileFetchedAt === undefined ? NOW : options.profileFetchedAt,
@@ -57,7 +57,7 @@ function harness(options: {
     },
     setBotPause: async (_id, until) => { pauses.push(until); return true },
     send: async (_token, psid, messages) => { sent.push({ psid, messages }); return { ok: true, sent: messages.length } },
-    answerOrderReferral: async ({ orderId }) => { referrals.push(orderId); return { outcome: 'sent' } },
+    answerOrderReferral: async ({ orderId }) => { referrals.push(orderId); return { outcome: options.referralOutcome ?? 'sent' } },
     createLinkToken: () => 'mt1.TOKEN',
     linkTester: async (_tenant, psid) => { linked.push(psid); return true },
     changeCart: async ({ op, store }) => {
@@ -69,7 +69,7 @@ function harness(options: {
       return { priced, outcome: applied.outcome }
     },
     loadRecentOrders: async ({ psid }) => { orderReads.push(psid); return options.orders ?? [] },
-    logChat: async ({ sessionId, lines }) => { logs.push({ sessionId, lines }) },
+    logChat: async ({ sessionId, lines, customerWroteAt }) => { logs.push({ sessionId, lines, customerWroteAt }) },
     refreshProfile: async ({ psid }) => {
       profileFetches.push(psid)
       if (options.profileThrows) throw new Error('graph down')
@@ -92,6 +92,101 @@ const postback = (payload: string): InboundEvent => ({ ...base, kind: 'postback'
 const echo = (value: string, appId: string | null, metadata: string | null = null): InboundEvent => ({ ...base, kind: 'echo', text: value, appId, metadata })
 
 describe('handleEvent', () => {
+  describe('customer messages (unread badge + one push per quiet period)', () => {
+    it('a typed message moves "customer wrote" and asks for one plain push', async () => {
+      const h = harness()
+      expect(await handleEvent(text('Hi'), h.deps)).toBe('no_match')
+      expect(h.logs).toHaveLength(1)
+      expect(h.logs[0].customerWroteAt).toEqual(new Date(1))
+      expect(h.alerts).toEqual([expect.objectContaining({ reason: 'message', text: 'Hi' })])
+    })
+
+    it('a photo pushes too ("📷 Photo")', async () => {
+      const h = harness()
+      expect(await handleEvent({ ...base, kind: 'other', attachment: 'photo' }, h.deps)).toBe('nothing_to_answer')
+      expect(h.logs[0].customerWroteAt).toEqual(new Date(1))
+      expect(h.alerts).toEqual([expect.objectContaining({ reason: 'message', text: '📷 Photo' })])
+    })
+
+    it('a photo while staff have the chat marks it Needs a reply (once, no second push)', async () => {
+      const h = harness({ pausedUntil: new Date(NOW.getTime() + 60_000) })
+      await handleEvent({ ...base, kind: 'other', attachment: 'photo' }, h.deps)
+      expect(h.alerts.map((alert) => alert.reason)).toEqual(['while_paused'])
+    })
+
+    it('a button tap is not a message: no push, no "customer wrote"', async () => {
+      const h = harness()
+      await handleEvent(postback(encodePayload({ verb: 'menu' })), h.deps)
+      expect(h.alerts).toEqual([])
+      expect(h.logs[0].customerWroteAt).toBeNull()
+    })
+
+    it('a message that already alerted staff (asked for a person) gets no second push', async () => {
+      const h = harness({ bundle: bundle({ rules: [{ id: 'r', name: 'Staff', isEnabled: true, trigger: { kind: 'keyword', keywords: ['tao'], match: 'contains' }, action: { kind: 'talk_to_staff' } } as MessengerRule] }) })
+      await handleEvent(text('tao po'), h.deps)
+      expect(h.alerts.map((alert) => alert.reason)).toEqual(['asked'])
+    })
+
+    it('typed while paused: Needs a reply only, no second push', async () => {
+      const h = harness({ pausedUntil: new Date(NOW.getTime() + 60_000) })
+      expect(await handleEvent(text('hello?'), h.deps)).toBe('paused')
+      expect(h.alerts.map((alert) => alert.reason)).toEqual(['while_paused'])
+    })
+
+    it('the bot switched off still tells staff a customer wrote', async () => {
+      const h = harness({ bundle: bundle({ settings: { ...DEFAULT_SETTINGS, botEnabled: false } }) })
+      await handleEvent(text('open pa po kayo?'), h.deps)
+      expect(h.alerts.map((alert) => alert.reason)).toEqual(['message'])
+    })
+
+    it("the owner's TEST code is never a customer message", async () => {
+      const code = '123456'
+      const h = harness({ bundle: bundle({ settings: { ...DEFAULT_SETTINGS, testerCodeHash: hashTesterCode(TENANT, code), testerCodeExpiresAt: new Date(NOW.getTime() + 60_000) } }) })
+      expect(await handleEvent(text(`TEST ${code}`), h.deps)).toBe('tester_linked')
+      expect(h.alerts).toEqual([])
+      expect(h.logs).toEqual([])
+    })
+
+    it("Meta's event time opens the 24h window, never a time in the future", async () => {
+      const seen: Array<Date | null> = []
+      const h = harness()
+      const touch = h.deps.touchSession
+      h.deps.touchSession = async (input) => { seen.push(input.inboundAt); return touch(input) }
+      await handleEvent({ ...text('hi'), timestamp: NOW.getTime() - 5000 }, h.deps)
+      await handleEvent({ ...text('hi'), dedupeKey: 'mid:2', timestamp: NOW.getTime() + 60_000 }, h.deps)
+      expect(seen).toEqual([new Date(NOW.getTime() - 5000), NOW])
+    })
+  })
+
+  describe('order links that cannot be answered', () => {
+    it.each(['not_found', 'wrong_page', 'send_failed'])('%s: greets like Get Started instead of saying nothing', async (outcome) => {
+      const h = harness({ referralOutcome: outcome })
+      expect(await handleEvent({ ...base, kind: 'referral', ref: 'ORDER_abc_1793730000000' }, h.deps)).toBe('replied')
+      expect(h.sent).toHaveLength(1)
+      expect(h.touches).toEqual([{ isInbound: true }])
+    })
+
+    it('refused (another conversation\'s order) already answered: nothing more', async () => {
+      const h = harness({ referralOutcome: 'refused' })
+      expect(await handleEvent({ ...base, kind: 'referral', ref: 'ORDER_abc_1793730000000' }, h.deps)).toBe('referral')
+      expect(h.sent).toEqual([])
+    })
+  })
+
+  it('a Confirm tap while the store cannot be read asks for one more tap instead of silence', async () => {
+    const h = harness({ bundle: null })
+    const tap = postback(encodePayload({ verb: 'order_ok', orderId: '0b0c9d3c-2222-4000-8000-000000000002' }))
+    expect(await handleEvent(tap, h.deps)).toBe('no_store')
+    expect(h.sent).toHaveLength(1)
+    expect(JSON.stringify(h.sent[0].messages)).toMatch(/tap|try/i)
+  })
+
+  it('a staff /menu command in Page Inbox clears Needs a reply', async () => {
+    const h = harness()
+    expect(await handleEvent(echo('/menu', null), h.deps)).toBe('staff_command')
+    expect(h.cleared).toEqual(['0b0c9d3c-1111-4000-8000-000000000001'])
+  })
+
   it('answers a menu keyword with the menu card, links signed', async () => {
     const h = harness()
     expect(await handleEvent(text('menu po'), h.deps)).toBe('replied')
@@ -227,7 +322,8 @@ describe('handleEvent', () => {
     it('is off until the owner switches it on: the automations answer as before', async () => {
       const h = harness()
       expect(await handleEvent(text('pa order po 2 iced tea'), h.deps)).not.toBe('typed_order')
-      expect(h.alerts).toEqual([])
+      // Only the plain "sent a message" push: nothing marks the chat or pauses the bot.
+      expect(h.alerts).toEqual([expect.objectContaining({ reason: 'message', text: 'pa order po 2 iced tea' })])
       expect(h.pauses).toEqual([])
     })
 
@@ -244,7 +340,7 @@ describe('handleEvent', () => {
       for (const words of ['magkano po iced tea?', 'order', 'menu po']) {
         const h = harness({ bundle: noticing() })
         expect(await handleEvent(text(words), h.deps)).not.toBe('typed_order')
-        expect(h.alerts).toEqual([])
+        expect(h.alerts.map((alert) => alert.reason)).toEqual(['message'])
       }
     })
 

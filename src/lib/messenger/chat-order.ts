@@ -236,6 +236,8 @@ export interface ChatOrderDeps {
   findPageToken(tenantId: string, pageRowId: string): Promise<string | null>
   send(token: string, psid: string, messages: readonly OutgoingMessage[]): Promise<SendResult>
   logChat?(input: { tenantId: string; sessionId: string; lines: readonly ChatLogLine[] }): Promise<void>
+  /** A person answered the chat (the summary IS staff's answer): it no longer waits. Never throws. */
+  clearNeedsReply?(sessionId: string): Promise<void>
 }
 
 export type ChatOrderResult = { outcome: 'not_found' | 'not_a_chat_order' | 'duplicate' } | { outcome: ChatOrderOutcome }
@@ -283,6 +285,7 @@ export async function runChatOrder(orderId: string, deps: ChatOrderDeps): Promis
   const result = await deps.send(token, session.psid, messages)
   const line = result.ok ? botLine([{ kind: 'text', text: `🧾 Sent order ${order.label} to confirm · ${formatCentavos(order.totalCentavos)}` }], deps.now()) : null
   if (line && deps.logChat) await deps.logChat({ tenantId: order.tenantId, sessionId: session.id, lines: [line] }).catch(() => undefined)
+  if (result.ok && deps.clearNeedsReply) await deps.clearNeedsReply(session.id).catch(() => undefined)
   return finish(result.ok ? 'sent' : 'send_failed')
 }
 

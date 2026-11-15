@@ -71,6 +71,12 @@ describe('runOrderUpdate', () => {
     expect(h.recorded).toEqual(['sent'])
   })
 
+  it('still sends while staff have the bot paused (a paused chat order must hear "ready")', async () => {
+    const h = harness({ pausedUntil: new Date(NOW.getTime() + 60_000) })
+    expect(await runOrderUpdate(ORDER_ID, h.deps)).toEqual({ outcome: 'sent', status: 'ready' })
+    expect(h.sent).toHaveLength(1)
+  })
+
   it('a replay (claim taken) sends nothing', async () => {
     const h = harness({ claimed: true })
     expect(await runOrderUpdate(ORDER_ID, h.deps)).toEqual({ outcome: 'duplicate' })
@@ -87,7 +93,6 @@ describe('runOrderUpdate', () => {
     ['outside_window', { lastInboundAt: new Date(NOW.getTime() - MESSAGING_WINDOW_MS - 1) }],
     ['outside_window', { lastInboundAt: null }],
     ['no_session', { session: false }],
-    ['bot_paused', { pausedUntil: new Date(NOW.getTime() + 60_000) }],
     ['not_platform', { store: store({ isPlatformOrders: false }) }],
     ['bot_off', { store: store({ botEnabled: false }) }],
     ['updates_off', { store: store({ orderUpdates: { ...DEFAULT_ORDER_UPDATES, enabled: false } }) }],

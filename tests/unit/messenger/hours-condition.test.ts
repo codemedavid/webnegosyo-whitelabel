@@ -135,6 +135,7 @@ describe('webhook + simulator', () => {
       send: async (_token: string, _psid: string, messages: readonly unknown[]) => { sent.push(messages); return { ok: true, sent: messages.length } },
       answerOrderReferral: async () => ({ outcome: 'sent' as const }), createLinkToken: () => 'mt1.T', linkTester: async () => true,
       changeCart: async () => null, loadRecentOrders: async () => [], logChat: async () => {}, refreshProfile: async () => null,
+      alertStaff: async () => {}, clearNeedsReply: async () => {},
     } as unknown as WebhookDeps
     expect(await handleEvent({ pageId: 'p', psid: 's', timestamp: 1, dedupeKey: 'mid:1', kind: 'text', text: 'menu po' }, deps)).toBe('replied')
     expect(JSON.stringify(sent)).toContain('Closed na po kami')

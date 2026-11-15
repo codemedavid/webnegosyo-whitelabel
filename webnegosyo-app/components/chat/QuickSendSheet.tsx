@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Modal } from "../Modal";
 import { Button } from "../Button";
 import { colors, radius, spacing, typography } from "../../theme/colors";
-import { newClientId, type PreviewMessage, type StaffChip } from "../../lib/messenger-chat/staff-chat";
+import { createSendIds, type PreviewMessage, type StaffChip } from "../../lib/messenger-chat/staff-chat";
 import { previewStaffCard, sendStaffCard } from "../../lib/messenger-chat/staff-chat-service";
 
 interface QuickSendSheetProps {
@@ -18,6 +18,13 @@ interface QuickSendSheetProps {
   /** It went out (or had already gone out). */
   onSent: () => void;
 }
+
+/**
+ * Outlives the sheet (the screen may unmount it on close): the same quick
+ * action keeps its Send id until it goes out, so a retry after a timeout,
+ * even after closing and reopening the preview, is sent once.
+ */
+const sendIds = createSendIds();
 
 type Stage =
   | { kind: "loading" }
@@ -34,13 +41,10 @@ export function QuickSendSheet({ chip, tenantId, sessionId, name, onClose, onSen
   const [stage, setStage] = useState<Stage>({ kind: "loading" });
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  // One id per opened preview: a retry after a timeout is the same tap, sent once.
-  const clientId = useRef(newClientId());
 
   useEffect(() => {
     if (!chip) return;
     let isCurrent = true;
-    clientId.current = newClientId();
     setStage({ kind: "loading" });
     setSendError(null);
     void previewStaffCard({ tenantId, sessionId }, chip.card, chip.orderId).then((result) => {
@@ -56,12 +60,13 @@ export function QuickSendSheet({ chip, tenantId, sessionId, name, onClose, onSen
     if (!chip || isSending) return;
     setIsSending(true);
     setSendError(null);
-    const result = await sendStaffCard({ tenantId, sessionId }, clientId.current, chip.card, chip.orderId);
+    const result = await sendStaffCard({ tenantId, sessionId }, sendIds.idFor(sessionId, chip), chip.card, chip.orderId);
     setIsSending(false);
     if (!result.ok) {
       setSendError(result.error);
       return;
     }
+    sendIds.sent(sessionId, chip);
     onSent();
   };
 

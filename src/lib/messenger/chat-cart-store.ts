@@ -14,6 +14,14 @@ import type { ReplyStore } from './store-view'
 
 const MAX_ATTEMPTS = 3
 
+/**
+ * A store as `loadStoreBundle` built it. `isMenuReady: false` = the menu did
+ * not load (a transient read failure), so every dish would look unorderable:
+ * the cart is unreadable then, never priced against an empty menu and written
+ * back empty. Absent = the menu is the store's real one.
+ */
+export type CartStore = ReplyStore & { isMenuReady?: boolean }
+
 interface CartRow {
   cart_data: unknown
   cart_version: number
@@ -47,7 +55,9 @@ async function writeCart(sessionId: string, version: number, next: readonly Chat
   return (data ?? []).length === 1
 }
 
-export async function changeChatCart(input: { sessionId: string; op: CartOp | null; store: ReplyStore }): Promise<ChatCartView | null> {
+export async function changeChatCart(input: { sessionId: string; op: CartOp | null; store: CartStore }): Promise<ChatCartView | null> {
+  // No menu = no prices: "couldn't load your cart" beats wiping it.
+  if (input.store.isMenuReady === false) return null
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const row = await readCartRow(input.sessionId)
     if (!row) return null

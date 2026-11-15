@@ -4,9 +4,12 @@
  * marked **Needs a reply** (`messenger_sessions.needs_reply_since`) and the
  * store's devices get one push.
  *
- * Only three moments, so phones don't buzz for every message the bot answers:
- * the customer asked for a person, typed an order the bot noticed, or wrote
- * while staff had the bot paused.
+ * Those moments (the customer asked for a person, typed an order the bot
+ * noticed, wrote while staff had the bot paused, wants to change a chat order)
+ * mark the chat. Any other message the customer WRITES (not a button tap) is a
+ * plain 'message' push: no mark, and at most one per chat until someone reads
+ * it or 10 minutes pass (`messenger_claim_message_alert`), so a chatty customer
+ * buzzes the phones once, not once per line (owner, 2026-11-16).
  *
  * Pure: who gets the push and what it says. `staff-alert-deps.ts` sends it.
  */
@@ -14,11 +17,16 @@
 import { hasPermission, ORDER_READ_KEYS } from '@/lib/staff-permissions'
 import type { DeviceAccount } from '@/lib/push/merchant-notification-push'
 
-export type StaffAlertReason = 'asked' | 'typed_order' | 'while_paused' | 'wants_change'
+export type StaffAlertReason = 'asked' | 'typed_order' | 'while_paused' | 'wants_change' | 'message'
+
+/** Reasons that mark the chat Needs a reply; a plain message does not (the bot may have answered it). */
+export function marksNeedsReply(reason: StaffAlertReason): boolean {
+  return reason !== 'message'
+}
 
 /** The Android channel the app creates for chat alerts (`webnegosyo-app/lib/notifications.ts`). Never the order ringtone. */
 export const CHAT_ALERT_CHANNEL = 'chat-alerts'
-/** One push per chat in this long; the chip already says it waits. */
+/** One push per chat in this long; the chip already says it waits. Also the quiet period of 'message' pushes. */
 export const CHAT_ALERT_GAP_SECONDS = 10 * 60
 const PREVIEW_MAX = 60
 
@@ -55,6 +63,7 @@ const TITLES: Record<StaffAlertReason, (name: string) => string> = {
   typed_order: (name) => `${name} typed an order`,
   while_paused: (name) => `${name} wrote`,
   wants_change: (name) => `${name} wants to change their order`,
+  message: (name) => `${name} sent a message`,
 }
 
 /** "Ana C." from the Messenger name, or a plain label when Meta gave none. */

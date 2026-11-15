@@ -21,6 +21,12 @@ const readStoreWording = jest.fn(async (): Promise<unknown> => undefined)
 jest.mock('@/lib/messenger/store-wording', () => ({ readStoreWording: () => readStoreWording() }))
 const loadStoreBundle = jest.fn(async (): Promise<unknown> => null)
 jest.mock('@/lib/messenger/load-store', () => ({ loadStoreBundle: () => loadStoreBundle() }))
+// The chat-log line written after a send (its own tests: tests/unit/messenger/web-send-log.test.ts).
+const logWebSend = jest.fn(async (input: unknown): Promise<void> => { void input })
+jest.mock('@/lib/messenger/web-send-log', () => ({
+  WEB_CART_LINE: '🛒 Sent the cart from the website',
+  logWebSend: (input: unknown) => logWebSend(input),
+}))
 jest.mock('@/lib/distributed-rate-limit', () => ({
   checkRateLimit: jest.fn(async () => ({ allowed: true, remaining: 10, retryAfterSec: 0 })),
 }))
@@ -42,13 +48,13 @@ function chain(result: unknown) {
   return builder
 }
 
-async function load() {
+async function load(tenant: Record<string, unknown> = TENANT) {
   const server = await import('@/lib/supabase/server')
   const admin = await import('@/lib/supabase/admin')
   const pages = await import('@/lib/facebook/page-tokens')
   const fb = await import('@/lib/facebook-api')
   jest.mocked(server.createClient).mockResolvedValue({
-    from: jest.fn(() => chain({ data: TENANT, error: null })),
+    from: jest.fn(() => chain({ data: tenant, error: null })),
   } as never)
   jest.mocked(admin.createAdminClient).mockReturnValue({
     from: jest.fn(() => chain({ data: { id: 's1' }, error: null })),
@@ -96,6 +102,41 @@ describe('POST /api/messenger/send-cart', () => {
     const message = sendMessage.mock.calls[0][2] as string
     expect(message).toContain('https://retiro.webnegosyo.app/checkout')
     expect(message).not.toContain('phishing-site')
+  })
+
+  it('links a custom-domain store to its own domain, where the web cart lives', async () => {
+    const { route, sendMessage } = await load({ ...TENANT, domain: 'order.retirocafe.ph' })
+
+    const res = await route.POST(post({ tenantId: 'tenant-1', psid: 'psid-1234', items: [ITEM] }))
+
+    expect(res.status).toBe(200)
+    const message = sendMessage.mock.calls[0][2] as string
+    expect(message).toContain('https://order.retirocafe.ph/checkout')
+    expect(message).not.toContain('retiro.webnegosyo.app')
+  })
+
+  it('writes one chat-log line for the customer it really messaged, only after a successful send', async () => {
+    const { route, sendMessage } = await load()
+    logWebSend.mockClear()
+
+    await route.POST(post({ tenantId: 'tenant-1', psid: 'psid-1234', items: [ITEM] }))
+    expect(logWebSend).toHaveBeenCalledTimes(1)
+    expect(logWebSend).toHaveBeenCalledWith({ tenantId: 'tenant-1', psid: '24000000000001234', body: '🛒 Sent the cart from the website' })
+
+    logWebSend.mockClear()
+    sendMessage.mockResolvedValueOnce(false as never)
+    await route.POST(post({ tenantId: 'tenant-1', psid: 'psid-1234', items: [{ ...ITEM, quantity: 3 }] }))
+    expect(logWebSend).not.toHaveBeenCalled()
+  })
+
+  it('a chat-log failure never fails the send', async () => {
+    const { route } = await load()
+    logWebSend.mockRejectedValueOnce(new Error('db down'))
+
+    const res = await route.POST(post({ tenantId: 'tenant-1', psid: 'psid-1234', items: [ITEM] }))
+
+    expect(res.status).toBe(200)
+    expect((await res.json()).success).toBe(true)
   })
 
   it('messages the PSID the server resolved, never the reference the browser sent', async () => {

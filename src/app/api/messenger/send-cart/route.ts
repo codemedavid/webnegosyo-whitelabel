@@ -6,6 +6,8 @@ import { sendMessage } from '@/lib/facebook-api'
 import { getClientIP } from '@/lib/rate-limit'
 import { checkRateLimit } from '@/lib/distributed-rate-limit'
 import { resolveMessengerRecipient } from '@/lib/messenger/recipient'
+import { storeBaseUrl } from '@/lib/messenger/store-view'
+import { logWebSend, WEB_CART_LINE } from '@/lib/messenger/web-send-log'
 
 /**
  * Get CORS headers with origin validation against platform root domain.
@@ -278,6 +280,8 @@ export async function POST(request: NextRequest) {
         if (sent) {
             const maskedPsid = recipient.length >= 4 ? `**** ${ recipient.slice(-4) } ` : '****'
             console.log(`[Send Cart] ✅ Cart summary sent to PSID: ${ maskedPsid } `)
+            // Its echo carries our metadata and is skipped, so the chat log hears it here.
+            await logWebSend({ tenantId: tenant.id, psid: recipient, body: WEB_CART_LINE }).catch(() => undefined)
             return corsJson(request, { success: true })
         } else {
             console.error(`[Send Cart] ❌ Failed to send cart summary`)
@@ -302,9 +306,11 @@ export async function POST(request: NextRequest) {
  * prices from the request would let anyone who knows a link token make the
  * store's Page say whatever they wrote. Blank wording = the text it always sent.
  */
-async function formatCartSummary(items: CartItemForSync[], tenant: { id: string; name: string; slug: string }): Promise<string> {
-    const rootDomain = process.env.PLATFORM_ROOT_DOMAIN || 'webnegosyo.app'
-    const checkoutUrl = `https://${tenant.slug}.${rootDomain}/checkout`
+async function formatCartSummary(
+    items: CartItemForSync[],
+    tenant: { id: string; name: string; slug: string; domain?: string | null }
+): Promise<string> {
+    const checkoutUrl = `${checkoutBaseUrl(tenant)}/checkout`
     const [{ buildWebCartText, webCartLines }, { readStoreWording }, { isToggleOn }] = await Promise.all([
         import('@/lib/messenger/web-messages'),
         import('@/lib/messenger/store-wording'),
@@ -325,6 +331,16 @@ async function formatCartSummary(items: CartItemForSync[], tenant: { id: string;
     }
     const { lines, isComplete } = webCartLines(items, menu)
     return buildWebCartText({ storeName: tenant.name, checkoutUrl, itemCount, lines, isComplete }, messages)
+}
+
+/**
+ * The store's own address, built like the bot's links (`storeBaseUrl`): its
+ * custom domain first. The web cart lives in localStorage on the origin the
+ * customer shops on, so a subdomain link would open an empty cart.
+ */
+function checkoutBaseUrl(tenant: { name: string; slug: string; domain?: string | null }): string {
+    const rootDomain = process.env.PLATFORM_ROOT_DOMAIN || 'webnegosyo.app'
+    return storeBaseUrl(tenant, rootDomain, process.env.NEXT_PUBLIC_APP_URL ?? null) ?? `https://${tenant.slug}.${rootDomain}`
 }
 
 /** The same dishes and counts twice in a row say nothing new (ids only, hashed; names are never trusted). */

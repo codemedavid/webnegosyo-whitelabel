@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,8 +16,8 @@ import { QuickSendSheet } from "../../../components/chat/QuickSendSheet";
 import { useTickerNow } from "../../../components/TickerProvider";
 import { openExternalUrl } from "../../../lib/safe-url";
 import {
+  accumulateMessages,
   chatCustomerName,
-  orderMessages,
   toChatRows,
   type ChatMessage,
   type ChatRow,
@@ -32,8 +32,10 @@ import {
   useCanReadChats,
   useChats,
   useChatThread,
+  useMarkChatRead,
   useStaffChatTools,
 } from "../../../lib/messenger-chat/use-chats";
+import { setViewedChat } from "../../../lib/messenger-chat/viewed-chat";
 import { useIsScreenFocused } from "../../../lib/query/use-screen-focus";
 import { registerNeedsBranch } from "../../../lib/register-outlet";
 import { goTo } from "../../../lib/tab-navigation";
@@ -74,7 +76,7 @@ function ChatThreadScreen({ sessionId }: { sessionId: string }) {
   const tenantId = useAuthStore((s) => s.tenantId);
   const viewerId = useAuthStore((s) => s.userId);
   const [quickChip, setQuickChip] = useState<StaffChip | null>(null);
-  const { chats } = useChats();
+  const { chats, refetch: refetchChats } = useChats();
   const nowMs = useTickerNow();
   const insets = useSafeAreaInsets();
 
@@ -83,23 +85,41 @@ function ChatThreadScreen({ sessionId }: { sessionId: string }) {
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [olderError, setOlderError] = useState(false);
 
-  // Coming back to the chat shows what was said meanwhile at once.
-  useFocusEffect(
-    useCallback(() => {
-      void refetch();
-    }, [refetch]),
-  );
-
-  const messages = useMemo(() => orderMessages([...older, ...(thread?.messages ?? [])]), [older, thread]);
-  // Newest first: the list is inverted, so the latest line sits at the bottom.
-  const rows = useMemo(() => toChatRows(messages, nowMs).reverse(), [messages, nowMs]);
-  const canLoadOlder = hasOlder ?? thread?.hasOlder ?? false;
-
   const { refetch: refetchTools } = staffTools;
   const readAgain = useCallback(() => {
     void refetch();
     void refetchTools();
   }, [refetch, refetchTools]);
+
+  // Coming back to the chat shows what was said meanwhile at once: the lines,
+  // the reply box (24h lock, chips, bot state) and the latest-order strip.
+  useFocusEffect(
+    useCallback(() => {
+      readAgain();
+      void refetchChats();
+    }, [readAgain, refetchChats]),
+  );
+
+  // While this chat is on screen, a push for it is not shown on this phone
+  // (`lib/notifications.ts`), and whatever the customer writes is read.
+  useEffect(() => {
+    if (!isOnScreen) return;
+    setViewedChat(sessionId);
+    return () => setViewedChat(null);
+  }, [isOnScreen, sessionId]);
+  useMarkChatRead(thread?.session, isOnScreen);
+
+  // Every line loaded while this screen is open stays (the poll only re-reads
+  // the newest page, so a line pushed out of it must not vanish from the middle).
+  const [kept, setKept] = useState<ChatMessage[]>([]);
+  useEffect(() => {
+    if (thread?.messages) setKept((current) => accumulateMessages(current, thread.messages));
+  }, [thread]);
+  const messages = useMemo(() => accumulateMessages(older, kept), [older, kept]);
+  // Newest first: the list is inverted, so the latest line sits at the bottom.
+  const rows = useMemo(() => toChatRows(messages, nowMs).reverse(), [messages, nowMs]);
+  const canLoadOlder = hasOlder ?? thread?.hasOlder ?? false;
+
   const reply = useChatReply({ tenantId, sessionId, messages, onChanged: readAgain });
 
   const loadOlder = useCallback(async () => {

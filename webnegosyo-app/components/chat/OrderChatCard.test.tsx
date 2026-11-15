@@ -34,6 +34,8 @@ const session: ChatSession = {
   lastMessagePreview: "Pa-extra sauce po",
   lastInboundAt: NOW - 60_000,
   botPausedUntil: null,
+  lastCustomerMessageAt: NOW - 60_000,
+  staffReadAt: null,
 };
 
 const order = {

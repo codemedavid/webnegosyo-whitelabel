@@ -5318,15 +5318,18 @@ export type Database = {
           created_at: string
           first_name: string | null
           id: string
+          last_customer_message_at: string | null
           last_inbound_at: string | null
           last_message_at: string | null
           last_message_preview: string | null
           last_name: string | null
+          message_alert_at: string | null
           needs_reply_since: string | null
           page_id: string | null
           profile_fetched_at: string | null
           profile_pic_url: string | null
           psid: string
+          staff_read_at: string | null
           state: string
           tenant_id: string
           updated_at: string
@@ -5339,15 +5342,18 @@ export type Database = {
           created_at?: string
           first_name?: string | null
           id?: string
+          last_customer_message_at?: string | null
           last_inbound_at?: string | null
           last_message_at?: string | null
           last_message_preview?: string | null
           last_name?: string | null
+          message_alert_at?: string | null
           needs_reply_since?: string | null
           page_id?: string | null
           profile_fetched_at?: string | null
           profile_pic_url?: string | null
           psid: string
+          staff_read_at?: string | null
           state?: string
           tenant_id: string
           updated_at?: string
@@ -5360,15 +5366,18 @@ export type Database = {
           created_at?: string
           first_name?: string | null
           id?: string
+          last_customer_message_at?: string | null
           last_inbound_at?: string | null
           last_message_at?: string | null
           last_message_preview?: string | null
           last_name?: string | null
+          message_alert_at?: string | null
           needs_reply_since?: string | null
           page_id?: string | null
           profile_fetched_at?: string | null
           profile_pic_url?: string | null
           psid?: string
+          staff_read_at?: string | null
           state?: string
           tenant_id?: string
           updated_at?: string
@@ -12649,10 +12658,16 @@ export type Database = {
         Returns: Json
       }
       messenger_chats: {
-        Args: { p_before?: string; p_limit?: number; p_tenant_id: string }
+        Args: {
+          p_before?: string
+          p_limit?: number
+          p_tenant_id: string
+          p_waiting_only?: boolean
+        }
         Returns: {
           bot_paused_until: string
           first_name: string
+          last_customer_message_at: string
           last_inbound_at: string
           last_message_at: string
           last_message_preview: string
@@ -12664,8 +12679,18 @@ export type Database = {
           order_status: string
           profile_pic_url: string
           session_id: string
+          staff_read_at: string
         }[]
       }
+      messenger_claim_message_alert: {
+        Args: { p_gap_seconds?: number; p_session_id: string }
+        Returns: boolean
+      }
+      messenger_mark_chat_read: {
+        Args: { p_session_id: string }
+        Returns: string
+      }
+      messenger_unread_chats: { Args: { p_tenant_id: string }; Returns: number }
       next_daily_order_number: {
         Args: { p_order_date: string; p_tenant_id: string }
         Returns: number

@@ -11,7 +11,8 @@ import { supabase } from "../supabase";
 import type { ChatDb, DbResult } from "./repo";
 
 const SESSION_COLUMNS =
-  "id, psid, first_name, last_name, profile_pic_url, last_message_at, last_message_preview, last_inbound_at, bot_paused_until";
+  "id, psid, first_name, last_name, profile_pic_url, last_message_at, last_message_preview, last_inbound_at, bot_paused_until, " +
+  "last_customer_message_at, staff_read_at";
 const MESSAGE_COLUMNS = "id, direction, kind, body, sent_at, sent_by";
 const CHAT_ORDER_COLUMNS = "order_id, state, outcome, summary_sent_at, created_at";
 
@@ -28,8 +29,14 @@ export const platformChatDb: ChatDb = {
     return paged.order("sent_at", { ascending: false }).limit(limit) as unknown as PromiseLike<DbResult>;
   },
 
-  chats: (tenantId, limit, beforeIso) =>
-    supabase.rpc("messenger_chats", { p_tenant_id: tenantId, p_limit: limit, p_before: beforeIso }) as unknown as PromiseLike<DbResult>,
+  chats: (tenantId, limit, beforeIso, waitingOnly = false) =>
+    supabase.rpc("messenger_chats", {
+      p_tenant_id: tenantId, p_limit: limit, p_before: beforeIso, p_waiting_only: waitingOnly,
+    }) as unknown as PromiseLike<DbResult>,
+
+  unreadCount: (tenantId) => supabase.rpc("messenger_unread_chats", { p_tenant_id: tenantId }) as unknown as PromiseLike<DbResult>,
+
+  markRead: (sessionId) => supabase.rpc("messenger_mark_chat_read", { p_session_id: sessionId }) as unknown as PromiseLike<DbResult>,
 
   chatOrders: (orderIds) =>
     supabase.from("messenger_chat_orders").select(CHAT_ORDER_COLUMNS).in("order_id", orderIds) as unknown as PromiseLike<DbResult>,

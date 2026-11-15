@@ -21,8 +21,31 @@ function logFailure(what: string, error: { code?: string; message?: string } | n
   console.error(`[Messenger] ${what}`, { code: error?.code, message: error?.message?.slice(0, 200) })
 }
 
-/** One insert per event (a retried webhook's lines are skipped by `mid`), then the session's newest line. */
-export async function writeChatLog(input: { tenantId: string; sessionId: string; lines: readonly ChatLogLine[] }): Promise<void> {
+/**
+ * When the customer last wrote something a person should read (the app's
+ * unread badge, 20261115120822). Forward only: a late event never moves it back.
+ */
+async function writeCustomerWroteAt(sessionId: string, at: Date): Promise<void> {
+  const iso = at.toISOString()
+  const { error } = await messengerDb()
+    .from('messenger_sessions')
+    .update({ last_customer_message_at: iso } as never)
+    .eq('id', sessionId)
+    .or(`last_customer_message_at.is.null,last_customer_message_at.lt."${iso}"`)
+  if (error) logFailure('customer message time not written', error)
+}
+
+/**
+ * One insert per event (a retried webhook's lines are skipped by `mid`), then
+ * the session's newest line, and when the customer wrote (`customerWroteAt`).
+ */
+export async function writeChatLog(input: {
+  tenantId: string
+  sessionId: string
+  lines: readonly ChatLogLine[]
+  customerWroteAt?: Date | null
+}): Promise<void> {
+  if (input.customerWroteAt) await writeCustomerWroteAt(input.sessionId, input.customerWroteAt)
   if (input.lines.length === 0) return
   const admin = messengerDb()
   const { error } = await admin

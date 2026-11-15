@@ -1,4 +1,5 @@
 import {
+  createSendIds,
   botSwitch,
   describePreview,
   lockReason,
@@ -77,6 +78,27 @@ describe("stillPending", () => {
     const sending: PendingReply = { ...sent, clientId: "d", status: "sending" };
     expect(stillPending([failed, sending], [line("m1", "Ready na po!", NOW + 1000)])).toEqual([failed, sending]);
   });
+
+  describe("a failed reply that did go out (the phone timed out, the server sent it)", () => {
+    const failed: PendingReply = { ...sent, clientId: "f", status: "failed", error: "Timed out" };
+    const mine = (id: string, sentAt: number, sentBy = "u-me"): ChatMessage => ({ ...line(id, "Ready na po!", sentAt), sentBy });
+
+    it("drops it once this account's own line with the same words shows up after it was queued", () => {
+      expect(stillPending([failed], [mine("m1", NOW + 4000)], "u-me")).toEqual([]);
+    });
+
+    it("keeps it for a Page Inbox line, another account's line, an older line, or no viewer", () => {
+      expect(stillPending([failed], [line("m1", "Ready na po!", NOW + 4000)], "u-me")).toEqual([failed]);
+      expect(stillPending([failed], [mine("m1", NOW + 4000, "u-other")], "u-me")).toEqual([failed]);
+      expect(stillPending([failed], [mine("m1", NOW - 10 * MIN)], "u-me")).toEqual([failed]);
+      expect(stillPending([failed], [mine("m1", NOW + 4000)], null)).toEqual([failed]);
+    });
+
+    it("one line clears one reply: a sent one and a failed one with the same words need two", () => {
+      expect(stillPending([sent, failed], [mine("m1", NOW + 1000)], "u-me")).toEqual([failed]);
+      expect(stillPending([sent, failed], [mine("m1", NOW + 1000), mine("m2", NOW + 2000)], "u-me")).toEqual([]);
+    });
+  });
 });
 
 describe("windowNote", () => {
@@ -126,5 +148,25 @@ describe("describePreview", () => {
       { kind: "text", text: "Hi John" },
       { kind: "cards", cards: [{ title: "Menu" }, { title: "Drinks" }] },
     ])).toEqual(["Hi John", "Menu · Drinks"]);
+  });
+});
+
+describe("createSendIds", () => {
+  let counter = 0;
+  const mint = () => `id-${(counter += 1)}`;
+
+  it("keeps one id per chat + card + order until a send succeeds", () => {
+    const ids = createSendIds(mint);
+    const pay = { card: "pay" as const, orderId: "o1" };
+    const first = ids.idFor("s1", pay);
+    // Closed and reopened after a timeout: same tap.
+    expect(ids.idFor("s1", { ...pay })).toBe(first);
+    // Another card, order or chat is another tap.
+    expect(ids.idFor("s1", { card: "pay", orderId: "o2" })).not.toBe(first);
+    expect(ids.idFor("s1", { card: "menu" })).not.toBe(first);
+    expect(ids.idFor("s2", pay)).not.toBe(first);
+    // Once it went out, the next Send of the same card is new.
+    ids.sent("s1", pay);
+    expect(ids.idFor("s1", pay)).not.toBe(first);
   });
 });

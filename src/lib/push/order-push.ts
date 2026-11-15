@@ -26,6 +26,8 @@ export interface PushableOrder {
   customerName: string
   total: number
   itemCount: number
+  /** Where it came from, after the usual body: a Messenger chat order rings when its customer confirms. */
+  via?: 'messenger'
 }
 
 export interface ExpoPushMessage {
@@ -113,7 +115,8 @@ export function buildExpoPushMessages(
   order: PushableOrder
 ): ExpoPushMessage[] {
   const itemNoun = order.itemCount === 1 ? 'item' : 'items'
-  const body = `${order.customerName} — ₱${order.total.toFixed(2)} (${order.itemCount} ${itemNoun})`
+  const via = order.via === 'messenger' ? ' · confirmed on Messenger' : ''
+  const body = `${order.customerName} — ₱${order.total.toFixed(2)} (${order.itemCount} ${itemNoun})${via}`
 
   return tokens.map((row) => ({
     to: row.token,
@@ -124,6 +127,21 @@ export function buildExpoPushMessages(
     body,
     data: { orderId: order.id },
   }))
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * An order staff rang up for a Messenger chat that still waits for the
+ * customer's Confirm (`customer_data.messenger_session_id`, status pending;
+ * the web checkout strips that key, `customer-data-guard.ts`). Not an order
+ * yet: the INSERT push holds it and the Confirm rings instead.
+ */
+export function isHeldChatOrder(order: { status?: string | null; customer_data?: unknown }): boolean {
+  if (order.status !== 'pending') return false
+  if (typeof order.customer_data !== 'object' || order.customer_data === null) return false
+  const named = (order.customer_data as Record<string, unknown>).messenger_session_id
+  return typeof named === 'string' && UUID.test(named.trim())
 }
 
 /**

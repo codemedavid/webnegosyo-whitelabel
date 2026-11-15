@@ -57,6 +57,7 @@ function harness(options: {
   const attached: string[] = []
   const logged: ChatLogLine[] = []
   const sessionReads: Array<{ tenantId: string; sessionId: string }> = []
+  const cleared: string[] = []
   const deps: ChatOrderDeps = {
     now: () => NOW,
     readOrder: async () => (options.order === undefined ? row() : options.order),
@@ -82,8 +83,9 @@ function harness(options: {
       return options.sendOk === false ? { ok: false, sent: 0, error: { code: 10 } } : { ok: true, sent: messages.length }
     },
     logChat: async ({ lines }) => { logged.push(...lines) },
+    clearNeedsReply: async (sessionId) => { cleared.push(sessionId) },
   }
-  return { deps, sent, recorded, attached, logged, sessionReads, waits: () => waits }
+  return { deps, sent, recorded, attached, logged, sessionReads, cleared, waits: () => waits }
 }
 
 function textsOf(messages: readonly OutgoingMessage[]): string {
@@ -214,6 +216,14 @@ describe('runChatOrder', () => {
     expect(h.logged.map((line) => line.body)).toEqual(['🧾 Sent order #07 to confirm · ₱518'])
     // The chat is looked up inside the ORDER's store, whatever the register named.
     expect(h.sessionReads).toEqual([{ tenantId: 't1', sessionId: SESSION_ID }])
+    // The summary is staff's answer: the chat stops waiting (and counts as read).
+    expect(h.cleared).toEqual([SESSION_ID])
+  })
+
+  it('a summary that did not go out leaves the chat waiting', async () => {
+    const h = harness({ sendOk: false })
+    await runChatOrder(ORDER_ID, h.deps)
+    expect(h.cleared).toEqual([])
   })
 
   it('does nothing for an order that names no chat, or one that is gone', async () => {

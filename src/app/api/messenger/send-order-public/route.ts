@@ -5,6 +5,7 @@ import { getActivePageById } from '@/lib/facebook/page-tokens'
 import { sendMessage } from '@/lib/facebook-api'
 import { formatOrderMessage } from '@/lib/messenger-message-formatter'
 import { readStoreWording } from '@/lib/messenger/store-wording'
+import { logWebSend, WEB_ORDER_LINE } from '@/lib/messenger/web-send-log'
 import { verifyOrderToken } from '@/lib/order-token'
 import { checkRateLimit } from '@/lib/distributed-rate-limit'
 import { getClientIP } from '@/lib/rate-limit'
@@ -266,6 +267,8 @@ export async function POST(request: NextRequest) {
         )
 
         if (sent) {
+            // Its echo carries our metadata and is skipped, so the chat log hears it here.
+            await logWebSend({ tenantId, psid: storedPsid, body: WEB_ORDER_LINE }).catch(() => undefined)
             // Mark as sent - this is what the duplicate-send guard above reads,
             // so an unchecked write here re-sends the whole order message to the
             // customer on every retry. Count the affected rows: a write that is

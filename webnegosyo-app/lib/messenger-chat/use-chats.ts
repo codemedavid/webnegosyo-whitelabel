@@ -7,19 +7,24 @@
  * chat log, so they never ask.
  */
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { resourceKey } from "../backends/query-keys";
 import { useAuthStore } from "../../stores/auth-store";
 import { canReadOrders, hasPermission } from "../staff-permissions";
 import { useResource } from "../query/use-resource";
 import { useResourceKeepPrevious } from "../query/use-resource-keep-previous";
+import { invalidateResources } from "../query/resource-cache";
 import { chatSessionIdOf, type ChatOrderRecord } from "./chat-order";
 import {
   CHAT_ORDERS_RESOURCE,
   CHAT_THREAD_RESOURCE,
   CHATS_RESOURCE,
+  isChatUnread,
   messengerPsidOf,
   ORDER_CHATS_RESOURCE,
+  UNREAD_CHATS_RESOURCE,
+  WAITING_CHATS_RESOURCE,
   type ChatSession,
 } from "./chat";
 import { platformChatDb } from "./client";
@@ -30,12 +35,17 @@ import {
   fetchChats,
   fetchChatThread,
   fetchSessionsByPsid,
+  fetchUnreadCount,
+  fetchWaitingChats,
+  markChatRead,
   type ChatListEntry,
   type ChatThread,
 } from "./repo";
 import {
   CHAT_ORDER_WAITING_POLL_MS,
+  CHAT_QUEUE_POLL_MS,
   CHAT_QUEUE_STALE_MS,
+  CHATS_LIST_POLL_MS,
   CHAT_THREAD_REFRESH_MS,
   CHAT_THREAD_STALE_MS,
   CHAT_TOOLS_POLL_MS,
@@ -136,8 +146,19 @@ async function readChatOrders(_tenantId: string, orderIds: readonly string[]): P
   return result.value;
 }
 
+export interface LiveOptions {
+  /**
+   * The screen is in view: keep reading on a timer so a customer writing shows
+   * up without a pull. React Query stops the timer in the background too.
+   */
+  isLive?: boolean;
+}
+
 /** The Messenger customer behind each order on screen (one read per 100 customers). */
-export function useOrderChats(orders: readonly OrderChatSource[] | null | undefined): OrderChatsView {
+export function useOrderChats(
+  orders: readonly OrderChatSource[] | null | undefined,
+  options: LiveOptions = {},
+): OrderChatsView {
   const { canRead, tenantId } = useCanReadChats();
 
   const psidByOrder = useMemo(() => {
@@ -157,6 +178,7 @@ export function useOrderChats(orders: readonly OrderChatSource[] | null | undefi
     ids: psids,
     read: readSessionsByPsid,
     staleTime: CHAT_QUEUE_STALE_MS,
+    refetchInterval: options.isLive ? CHAT_QUEUE_POLL_MS : false,
   });
 
   const byPsid = resource.data?.value ?? NO_CHATS;
@@ -199,7 +221,10 @@ const NO_IDS: ReadonlySet<string> = new Set();
  * still waiting: a customer tapping "Change something" moves no order status,
  * so nothing else would bring it to the screen.
  */
-export function useChatOrderRecords(orders: readonly ChatOrderSource[] | null | undefined): ChatOrderRecordsView {
+export function useChatOrderRecords(
+  orders: readonly ChatOrderSource[] | null | undefined,
+  options: LiveOptions = {},
+): ChatOrderRecordsView {
   const { canRead, tenantId } = useCanReadChats();
 
   const tracked = useMemo(
@@ -223,7 +248,8 @@ export function useChatOrderRecords(orders: readonly ChatOrderSource[] | null | 
     keyExtra: statuses,
     read: readChatOrders,
     staleTime: CHAT_THREAD_STALE_MS,
-    refetchInterval: isWaiting ? CHAT_ORDER_WAITING_POLL_MS : false,
+    // Only while the screen is in view: Orders and an order screen stay mounted behind other tabs.
+    refetchInterval: isWaiting && options.isLive ? CHAT_ORDER_WAITING_POLL_MS : false,
   });
 
   return {
@@ -289,7 +315,7 @@ export interface ChatsView {
 const NO_ENTRIES: readonly ChatListEntry[] = [];
 
 /** The store's newest conversations (first page; the list screen pages the rest itself). */
-export function useChats(isActive = true): ChatsView {
+export function useChats(isActive = true, options: LiveOptions = {}): ChatsView {
   const { canRead, tenantId } = useCanReadChats();
   const isEnabled = canRead && isActive;
 
@@ -301,6 +327,7 @@ export function useChats(isActive = true): ChatsView {
 
   const resource = useResource(isEnabled ? resourceKey(CHATS_RESOURCE, tenantId) : null, fetcher, {
     staleTime: CHAT_THREAD_STALE_MS,
+    refetchInterval: options.isLive ? CHATS_LIST_POLL_MS : false,
   });
 
   return {
@@ -311,6 +338,72 @@ export function useChats(isActive = true): ChatsView {
     error: resource.error,
     refetch: resource.refetch,
   };
+}
+
+const NO_WAITING: readonly ChatListEntry[] = [];
+
+/** Every chat waiting for a person (longest wait first), for the chats list's top. */
+export function useWaitingChats(options: LiveOptions = {}): { chats: readonly ChatListEntry[]; refetch: () => Promise<void> } {
+  const { canRead, tenantId } = useCanReadChats();
+  const fetcher = useCallback(async () => {
+    const result = await fetchWaitingChats(platformChatDb, tenantId as string);
+    if (!result.ok) throw new Error("Waiting chats could not be loaded.");
+    return result.value;
+  }, [tenantId]);
+  const resource = useResource(canRead ? resourceKey(WAITING_CHATS_RESOURCE, tenantId) : null, fetcher, {
+    staleTime: CHAT_THREAD_STALE_MS,
+    refetchInterval: options.isLive ? CHATS_LIST_POLL_MS : false,
+  });
+  return { chats: resource.data ?? NO_WAITING, refetch: resource.refetch };
+}
+
+/**
+ * The Chats badge: chats whose customer wrote after the team last read them.
+ * 0 while unknown or unreadable (a failed read never shows a stale number).
+ */
+export function useUnreadChats(options: LiveOptions = {}): { count: number; refetch: () => Promise<void> } {
+  const { canRead, tenantId } = useCanReadChats();
+  const fetcher = useCallback(async () => {
+    const result = await fetchUnreadCount(platformChatDb, tenantId as string);
+    if (!result.ok) throw new Error("Unread chats could not be counted.");
+    return result.value;
+  }, [tenantId]);
+  const resource = useResource(canRead ? resourceKey(UNREAD_CHATS_RESOURCE, tenantId) : null, fetcher, {
+    staleTime: CHAT_QUEUE_STALE_MS,
+    refetchInterval: options.isLive ? CHAT_QUEUE_POLL_MS : false,
+  });
+  return { count: resource.error ? 0 : resource.data ?? 0, refetch: resource.refetch };
+}
+
+/** Everything that shows a chat's read state, refetched after a chat is marked read. */
+export const CHAT_READ_STATE_RESOURCES = [UNREAD_CHATS_RESOURCE, CHATS_RESOURCE, ORDER_CHATS_RESOURCE, WAITING_CHATS_RESOURCE] as const;
+
+/**
+ * Opening a chat reads it, for the whole team (like Page Inbox): while the
+ * chat is on screen, whatever the customer wrote is marked read, including
+ * lines that arrive while it stays open. One call per new customer line.
+ */
+export function useMarkChatRead(session: ChatSession | null | undefined, isOnScreen: boolean): void {
+  const queryClient = useQueryClient();
+  const tenantId = useAuthStore((s) => s.tenantId);
+  const { canRead } = useCanReadChats();
+  const markedUpTo = useRef<number | null>(null);
+  const sessionId = session?.id ?? null;
+  const wrote = session?.lastCustomerMessageAt ?? null;
+  const isUnread = isChatUnread(session);
+
+  useEffect(() => {
+    if (!canRead || !isOnScreen || !sessionId || !tenantId || !isUnread || wrote === null) return;
+    if (markedUpTo.current !== null && markedUpTo.current >= wrote) return;
+    markedUpTo.current = wrote;
+    void markChatRead(platformChatDb, sessionId).then((isMarked) => {
+      if (!isMarked) {
+        markedUpTo.current = null;
+        return;
+      }
+      void invalidateResources(queryClient, CHAT_READ_STATE_RESOURCES, tenantId);
+    });
+  }, [canRead, isOnScreen, sessionId, tenantId, isUnread, wrote, queryClient]);
 }
 
 export const STAFF_CHAT_TOOLS_RESOURCE = "messenger-staff-chat-tools";

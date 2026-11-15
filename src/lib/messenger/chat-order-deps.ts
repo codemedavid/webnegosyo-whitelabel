@@ -15,6 +15,8 @@ import { isPsid } from './ids'
 import { readMessages } from './messages/stored'
 import { isPaidStatus } from './money'
 import { maskPsid, sendMessages } from './send'
+import { clearNeedsReply } from './staff-alert-deps'
+import { ringNewOrder } from '@/lib/push/new-order-ring'
 
 function stateFor(outcome: ChatOrderOutcome, isWaiting: boolean): 'waiting' | 'sent' | 'not_sent' {
   if (outcome !== 'sent') return 'not_sent'
@@ -96,6 +98,7 @@ export function createChatOrderDeps(): ChatOrderDeps {
     },
     findPageToken: async (tenantId, pageRowId) => (await getTenantActivePageById(tenantId, pageRowId))?.page_access_token ?? null,
     logChat: writeChatLog,
+    clearNeedsReply,
     send: async (token, psid, messages) => {
       const result = await sendMessages(token, psid, messages, fetch, 'UPDATE')
       if (!result.ok) console.error('[Messenger chat order] summary not sent', { psid: maskPsid(psid), code: result.error.code })
@@ -159,6 +162,11 @@ async function confirmOrder(row: OrderRow, tenantId: string, nowIso: string): Pr
       .from('messenger_chat_orders')
       .update({ state: 'confirmed', customer_confirmed_at: nowIso, updated_at: nowIso })
       .eq('order_id', row.id)
+    // NOW it is an order: ring the store's phones like any new order (the
+    // register's save did not; `/api/push/notify-order` holds chat orders).
+    await ringNewOrder({ orderId: row.id, tenantId, via: 'messenger' }).catch((error: unknown) => {
+      console.error('[Messenger chat order] new-order push failed', error instanceof Error ? error.message : error)
+    })
     return 'confirmed'
   }
   // Staff moved it in the same moment: confirmed is fine, cancelled is not.

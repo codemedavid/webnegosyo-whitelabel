@@ -20,6 +20,7 @@ import {
   buildExpoPushMessages,
   chunkExpoPushMessages,
   parseNotifyOrderPayload,
+  isHeldChatOrder,
   EXPO_PUSH_CHUNK_SIZE,
 } from '@/lib/push/order-push'
 
@@ -103,6 +104,25 @@ describe('buildExpoPushMessages', () => {
 
   it('builds one message per recipient', () => {
     expect(buildExpoPushMessages(TOKENS, ORDER)).toHaveLength(3)
+  })
+
+  it('a Messenger chat order says where it was confirmed, same title and ringtone channel', () => {
+    const [message] = buildExpoPushMessages([TOKENS[0]], { ...ORDER, via: 'messenger' })
+    expect(message).toMatchObject({ title: 'New Order!', channelId: 'orders', body: 'Ana — ₱249.50 (2 items) · confirmed on Messenger' })
+  })
+})
+
+describe('isHeldChatOrder', () => {
+  const SESSION = '0b0c9d3c-1111-4000-8000-000000000001'
+  it.each([
+    [{ status: 'pending', customer_data: { messenger_session_id: SESSION } }, true],
+    [{ status: 'confirmed', customer_data: { messenger_session_id: SESSION } }, false],
+    [{ status: 'pending', customer_data: { messenger_psid: '2400' } }, false],
+    [{ status: 'pending', customer_data: { messenger_session_id: 'not-a-uuid' } }, false],
+    [{ status: 'pending', customer_data: null }, false],
+    [{ status: 'pending' }, false],
+  ])('%j → %s', (order, held) => {
+    expect(isHeldChatOrder(order)).toBe(held)
   })
 })
 

@@ -25,6 +25,10 @@
  * Every event that reaches a store also leaves a line in the chat log
  * (`chat-log.ts`): what the customer did, what staff typed, a summary of what
  * the bot sent. Our own echoes and the owner's test code are never logged.
+ * Something the customer WROTE (text, photo, file; not a button tap) also
+ * moves `last_customer_message_at` (the app's unread badge) and, unless a
+ * step above already alerted staff, sends one "sent a message" push per quiet
+ * period (`staff-alert-deps.ts` `notifyCustomerMessage`).
  * The customer's Messenger name is fetched once a month (`needsProfile`) for
  * `{name}` and the merchant app; a failed fetch only means no name.
  */
@@ -46,6 +50,7 @@ import { isTesterCodeValid, readTesterCode } from './tester'
 import { botLine, customerLine, needsProfile, staffLine, type ChatLogLine } from './chat-log'
 import { greetingName } from './messages/fill'
 import { decodePayload } from './payload'
+import { readMessages } from './messages/stored'
 import { buildChatOrderTapReply, isChatOrderTap, tapPausesBot, type ChatOrderTap, type ChatOrderTapResult } from './chat-order'
 
 // The pure decision lives in `decide.ts` (also run in the browser by the Studio's chat simulator).
@@ -68,7 +73,8 @@ export interface WebhookDeps {
   loadTakeoverMinutes(tenantId: string): Promise<number>
   /** "TEST 123456" guesses per store are limited (10 per 10 minutes). */
   allowTesterAttempt(tenantId: string): Promise<boolean>
-  touchSession(input: { tenantId: string; pageId: string; psid: string; now: Date; isInbound: boolean }): Promise<MessengerSession | null>
+  /** `inboundAt`: when the customer did something (Meta's 24h window counts from it); null for staff echoes. */
+  touchSession(input: { tenantId: string; pageId: string; psid: string; now: Date; inboundAt: Date | null }): Promise<MessengerSession | null>
   setBotPause(sessionId: string, until: Date | null): Promise<boolean>
   send(token: string, psid: string, messages: readonly OutgoingMessage[]): Promise<SendResult>
   answerOrderReferral(input: { orderId: string; pageId: string; senderId: string }): Promise<{ outcome: string }>
@@ -78,8 +84,8 @@ export interface WebhookDeps {
   changeCart(input: { sessionId: string; op: CartOp | null; store: ReplyStore }): Promise<ChatCartView | null>
   /** This customer's newest orders at this store (platform orders only). */
   loadRecentOrders(input: { tenantId: string; psid: string; store: ReplyStore; now: Date }): Promise<ReplyOrder[]>
-  /** Store this event's chat lines. Never throws. */
-  logChat(input: { tenantId: string; sessionId: string; lines: readonly ChatLogLine[] }): Promise<void>
+  /** Store this event's chat lines (and when the customer wrote, for the unread badge). Never throws. */
+  logChat(input: { tenantId: string; sessionId: string; lines: readonly ChatLogLine[]; customerWroteAt?: Date | null }): Promise<void>
   /** Fetch + store the customer's Messenger profile; the raw first name, or null. Never throws. */
   refreshProfile(input: { sessionId: string; token: string; psid: string; now: Date }): Promise<string | null>
   /**
@@ -98,6 +104,12 @@ export interface WebhookDeps {
 interface ChatRecord {
   session: MessengerSession | null
   lines: ChatLogLine[]
+  /** When the customer wrote something a person should read (not a tap); null otherwise. */
+  customerWroteAt: Date | null
+  /** What they wrote, for the push ("📷 Photo" for an attachment). */
+  customerText: string
+  /** A step already told staff (Needs a reply): no second "sent a message" push. */
+  isStaffAlerted: boolean
 }
 
 /** Lines keep the order they happened in, even when two share a clock tick. */
@@ -128,9 +140,11 @@ async function handleEcho(
   if (command) {
     const bundle = await deps.loadBundle(page.tenantId, now)
     if (!bundle?.store) return 'no_store'
-    const session = await deps.touchSession({ tenantId: page.tenantId, pageId: event.pageId, psid: event.psid, now, isInbound: false })
+    const session = await deps.touchSession({ tenantId: page.tenantId, pageId: event.pageId, psid: event.psid, now, inboundAt: null })
     chat.session = session
     record(chat, staffLine(event, now))
+    // A person is in the chat: it no longer waits, and it has been read.
+    if (session) await deps.clearNeedsReply(session.id)
     const ctx: ReplyContext = {
       store: bundle.store, linkToken: session ? deps.createLinkToken(session.id) : null, messages: bundle.settings.messages,
       customerName: greetingName(session?.firstName),
@@ -142,7 +156,7 @@ async function handleEcho(
   }
 
   // A person (Page Inbox, Business Suite) or another tool replied: step back.
-  const session = await deps.touchSession({ tenantId: page.tenantId, pageId: event.pageId, psid: event.psid, now, isInbound: false })
+  const session = await deps.touchSession({ tenantId: page.tenantId, pageId: event.pageId, psid: event.psid, now, inboundAt: null })
   chat.session = session
   record(chat, staffLine(event, now))
   if (session) await deps.clearNeedsReply(session.id)
@@ -150,6 +164,19 @@ async function handleEcho(
   if (minutes <= 0 || !session) return 'staff_ignored'
   await deps.setBotPause(session.id, new Date(now.getTime() + minutes * MINUTE_MS))
   return 'staff_paused'
+}
+
+function isPausedAt(session: MessengerSession, now: Date): boolean {
+  return session.botPausedUntil !== null && session.botPausedUntil.getTime() > now.getTime()
+}
+
+/**
+ * When the customer did it, for Meta's 24-hour window: Meta's own timestamp
+ * (a webhook retried late must not keep the window open past Meta's cutoff),
+ * never later than now.
+ */
+function inboundTime(event: InboundEvent, now: Date): Date {
+  return event.timestamp > 0 && event.timestamp < now.getTime() ? new Date(event.timestamp) : now
 }
 
 /** The customer's first name for `{name}`: stored, else fetched when due. */
@@ -190,40 +217,78 @@ export async function handleEvent(event: InboundEvent, deps: WebhookDeps): Promi
   if (!page) return 'unknown_page'
   const now = deps.now()
 
-  const chat: ChatRecord = { session: null, lines: [] }
+  const chat: ChatRecord = { session: null, lines: [], customerWroteAt: null, customerText: '', isStaffAlerted: false }
   try {
     return await answer(event, page, deps, now, chat)
   } finally {
-    if (chat.session && chat.lines.length > 0) {
-      await deps.logChat({ tenantId: page.tenantId, sessionId: chat.session.id, lines: chat.lines }).catch(() => undefined)
+    const { session } = chat
+    if (session && (chat.lines.length > 0 || chat.customerWroteAt)) {
+      await deps.logChat({ tenantId: page.tenantId, sessionId: session.id, lines: chat.lines, customerWroteAt: chat.customerWroteAt })
+        .catch(() => undefined)
+    }
+    if (session && chat.customerWroteAt && !chat.isStaffAlerted) {
+      await deps.alertStaff({
+        tenantId: page.tenantId, sessionId: session.id, reason: 'message', firstName: session.firstName, text: chat.customerText, now,
+      }).catch(() => undefined)
     }
   }
 }
 
+/** A customer line a person should read: what they typed or sent, never a button tap or a link into the chat. */
+function noteCustomerWrote(chat: ChatRecord, event: InboundEvent, line: ChatLogLine | null) {
+  if (!line || (event.kind !== 'text' && event.kind !== 'other')) return
+  chat.customerWroteAt = line.sentAt
+  chat.customerText = line.body
+}
+
+/** Outcomes of an order link that already answered the customer (the summary, or why not). */
+const ANSWERED_REFERRALS: readonly string[] = ['sent', 'refused']
+
 async function answer(event: InboundEvent, page: PageOwner, deps: WebhookDeps, now: Date, chat: ChatRecord): Promise<EventOutcome> {
-  if (event.kind === 'referral') {
-    const orderId = orderIdFromRef(event.ref)
-    if (orderId) {
-      const answered = await deps.answerOrderReferral({ orderId, pageId: event.pageId, senderId: event.psid })
-      const session = await deps.touchSession({ tenantId: page.tenantId, pageId: event.pageId, psid: event.psid, now, isInbound: true })
-      chat.session = session
-      record(chat, customerLine(event, now))
-      if (answered.outcome === 'sent') record(chat, botLine([{ kind: 'text', text: '🧾 Sent the order summary' }], deps.now()))
+  if (event.kind === 'echo') return handleEcho(event, page, deps, now, chat)
+
+  let session: MessengerSession | null
+  const orderId = event.kind === 'referral' ? orderIdFromRef(event.ref) : null
+  if (orderId) {
+    const answered = await deps.answerOrderReferral({ orderId, pageId: event.pageId, senderId: event.psid })
+    session = await deps.touchSession({ tenantId: page.tenantId, pageId: event.pageId, psid: event.psid, now, inboundAt: inboundTime(event, now) })
+    chat.session = session
+    record(chat, customerLine(event, now))
+    if (answered.outcome === 'sent') record(chat, botLine([{ kind: 'text', text: '🧾 Sent the order summary' }], deps.now()))
+    if (ANSWERED_REFERRALS.includes(answered.outcome)) {
       await customerFirstName(session, page, event.psid, now, deps)
       return 'referral'
     }
+    // An order this database can't answer (another backend, another Page, a
+    // failed send): greet like any other link instead of saying nothing.
+  } else {
+    session = await deps.touchSession({ tenantId: page.tenantId, pageId: event.pageId, psid: event.psid, now, inboundAt: inboundTime(event, now) })
+    chat.session = session
+    const line = customerLine(event, now)
+    record(chat, line)
+    noteCustomerWrote(chat, event, line)
+  }
+  const customerName = await customerFirstName(session, page, event.psid, now, deps)
+
+  if (event.kind === 'other') {
+    // A photo (a payment screenshot, say) while staff have the chat: it waits on them.
+    if (session && isPausedAt(session, now)) {
+      chat.isStaffAlerted = true
+      await deps.alertStaff({ tenantId: page.tenantId, sessionId: session.id, reason: 'while_paused', firstName: session.firstName, text: chat.customerText, now })
+    }
+    return 'nothing_to_answer'
   }
 
-  if (event.kind === 'echo') return handleEcho(event, page, deps, now, chat)
-
-  const session = await deps.touchSession({ tenantId: page.tenantId, pageId: event.pageId, psid: event.psid, now, isInbound: true })
-  chat.session = session
-  record(chat, customerLine(event, now))
-  const customerName = await customerFirstName(session, page, event.psid, now, deps)
-  if (event.kind === 'other') return 'nothing_to_answer'
-
+  const tap = event.kind === 'postback' || event.kind === 'quick_reply' ? decodePayload(event.payload) : null
   const bundle = await deps.loadBundle(page.tenantId, now)
-  if (!bundle) return 'no_store'
+  if (!bundle) {
+    // The store couldn't be read this moment. A Confirm / payment tap must not
+    // get silence (the order would sit waiting): ask for one more tap.
+    if (isChatOrderTap(tap)) {
+      await deps.send(page.token, event.psid, buildChatOrderTapReply({ storeName: '', messages: readMessages(null), customerName }, { kind: 'retry' }))
+    }
+    return 'no_store'
+  }
 
   if (event.kind === 'text') {
     const code = readTesterCode(event.text)
@@ -232,6 +297,7 @@ async function answer(event: InboundEvent, page: PageOwner, deps: WebhookDeps, n
     })) {
       // The owner linking their own Messenger: not part of any customer chat.
       chat.lines.length = 0
+      chat.customerWroteAt = null
       const linked = await deps.linkTester(page.tenantId, event.psid)
       await deps.send(page.token, event.psid, [{
         kind: 'text',
@@ -245,13 +311,12 @@ async function answer(event: InboundEvent, page: PageOwner, deps: WebhookDeps, n
 
   const turn: Turn = { event, page, deps, now, chat, session, bundle, customerName }
 
-  const tap = event.kind === 'postback' || event.kind === 'quick_reply' ? decodePayload(event.payload) : null
   if (isChatOrderTap(tap)) return answerChatOrderTap(turn, tap)
 
   if (!bundle.settings.botEnabled) return 'bot_off'
   if (!bundle.store) return 'no_store'
 
-  const isPaused = session?.botPausedUntil !== null && session?.botPausedUntil !== undefined && session.botPausedUntil.getTime() > now.getTime()
+  const isPaused = session !== null && isPausedAt(session, now)
 
   // Staff have this chat: whatever the customer types is for them.
   if (isPaused && event.kind === 'text') {
@@ -304,6 +369,7 @@ function typedText(event: Turn['event']): string {
 function alertStaff(turn: Turn, reason: StaffAlertReason, text: string = typedText(turn.event)): Promise<void> {
   const { session } = turn
   if (!session) return Promise.resolve()
+  turn.chat.isStaffAlerted = true
   return turn.deps.alertStaff({ tenantId: turn.page.tenantId, sessionId: session.id, reason, firstName: session.firstName, text, now: turn.now })
 }
 

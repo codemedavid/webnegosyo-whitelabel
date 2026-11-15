@@ -114,8 +114,11 @@ export type UpdateSkipReason =
  *
  * Outside the 24h window nothing is sent — POST_PURCHASE_UPDATE was removed
  * by Meta and utility templates need `page_utility_messaging`, which is not
- * in the submitted App Review (D4). While staff have the bot paused for this
- * customer, the bot stays out of their conversation.
+ * in the submitted App Review (D4). A bot pause does NOT hold them back: the
+ * pause keeps the bot from ANSWERING while staff talk to the customer, but
+ * "your order is ready" is the store's own news, and chat orders nearly always
+ * sit under a pause (a "Change something" tap, a staff reply), so skipping them
+ * lost every status message of those orders for good (the claim was spent).
  */
 export function decideOrderUpdate(input: {
   isPlatform: boolean
@@ -135,7 +138,5 @@ export function decideOrderUpdate(input: {
   if (!input.session) return { send: false, reason: 'no_session' }
   const last = input.session.lastInboundAt
   if (!last || input.now.getTime() - last.getTime() > MESSAGING_WINDOW_MS) return { send: false, reason: 'outside_window' }
-  const paused = input.session.botPausedUntil
-  if (paused && paused.getTime() > input.now.getTime()) return { send: false, reason: 'bot_paused' }
   return { send: true, status }
 }

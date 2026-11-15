@@ -85,7 +85,8 @@ import {
 import { useOrderCustomers } from "../../lib/query/use-order-customers";
 import { describeOrderCustomerBadge, type OrderCustomerBadge } from "../../lib/loyalty/order-customers";
 import { describeOrderChat, isSameOrderChatBadge, type OrderChatBadge } from "../../lib/messenger-chat/chat";
-import { useCanReadChats, useChatOrderRecords, useOrderChats } from "../../lib/messenger-chat/use-chats";
+import { useCanReadChats, useChatOrderRecords, useOrderChats, useUnreadChats } from "../../lib/messenger-chat/use-chats";
+import { useIsScreenFocused } from "../../lib/query/use-screen-focus";
 import type { OfflineOrderFields } from "../../lib/offline/offline-order-view";
 import { CHATS_HREF } from "../../lib/navigation";
 import { useOfflineOrderList, useOfflineOrderMutation } from "../../lib/offline/use-offline-orders";
@@ -341,13 +342,15 @@ export default function OrdersScreen() {
   // The Messenger side of an order: the customer's photo, a chip, and whether
   // they wrote after ordering. Asked for the whole queue, like the badges above.
   const { canRead: canReadChats } = useCanReadChats();
-  const { byOrderId: orderChats, refetch: refetchOrderChats } = useOrderChats(allOrders);
+  // Chats are read on a timer only while Orders is the screen in view (the tab stays mounted).
+  const isOrdersOnScreen = useIsScreenFocused();
+  const { byOrderId: orderChats, refetch: refetchOrderChats } = useOrderChats(allOrders, { isLive: isOrdersOnScreen });
   // Orders staff rang up for a chat: whether the customer confirmed yet.
   const {
     byOrderId: chatOrderRecords,
     knownOrderIds: knownChatOrderIds,
     refetch: refetchChatOrders,
-  } = useChatOrderRecords(allOrders);
+  } = useChatOrderRecords(allOrders, { isLive: isOrdersOnScreen });
   // A poll hands back a new order list; a row whose chip did not change keeps
   // the badge object it had, so the memoised card does not redraw.
   const previousChatBadges = useRef<ReadonlyMap<string, OrderChatBadge>>(new Map());
@@ -370,20 +373,19 @@ export default function OrdersScreen() {
     previousChatBadges.current = badges;
     return badges;
   }, [allOrders, orderChats, chatOrderRecords, knownChatOrderIds]);
-  const newMessageCount = useMemo(
-    () => [...chatBadges.values()].filter((badge) => badge.hasNewMessage).length,
-    [chatBadges],
-  );
+  // The Chats badge: chats with a customer message nobody on the team has read
+  // (the whole store, not only today's orders; taps like "Confirm order" don't count).
+  const { count: unreadChatCount, refetch: refetchUnreadChats } = useUnreadChats({ isLive: isOrdersOnScreen && canReadChats });
 
   // Pull-to-refresh re-reads every query this screen holds (the export reads
   // are no-ops while the sheet is closed).
   const onRefresh = useCallback(
     () =>
       refreshWithMinSpinner(
-        [refetchOrders, refetchExportOrders, refetchExportItems, refetchOrderCustomers, refetchOrderChats, refetchChatOrders],
+        [refetchOrders, refetchExportOrders, refetchExportItems, refetchOrderCustomers, refetchOrderChats, refetchChatOrders, refetchUnreadChats],
         setRefreshing,
       ),
-    [refetchOrders, refetchExportOrders, refetchExportItems, refetchOrderCustomers, refetchOrderChats, refetchChatOrders]
+    [refetchOrders, refetchExportOrders, refetchExportItems, refetchOrderCustomers, refetchOrderChats, refetchChatOrders, refetchUnreadChats]
   );
 
   const counts = useMemo(() => {
@@ -617,12 +619,12 @@ export default function OrdersScreen() {
           <>
             {/* Kitchen and Schedule hang under Orders (lib/subscreen-links.ts). */}
             <SubScreenLinks parent="orders" variant="actions" />
-            {/* Messenger conversations; the count is open orders whose customer wrote since. */}
+            {/* Messenger conversations; the count is chats with a customer message nobody has read. */}
             {canReadChats ? (
               <IconButton
                 icon="message"
                 label="Chats"
-                badge={newMessageCount}
+                badge={unreadChatCount}
                 onPress={() => router.push(CHATS_HREF)}
               />
             ) : null}

@@ -33,6 +33,8 @@ jest.mock('@/lib/order-token', () => ({ verifyOrderToken: mockVerifyOrderToken }
 jest.mock('@/lib/facebook/page-tokens', () => ({ getActivePageById: mockGetActivePageById }))
 jest.mock('@/lib/facebook-api', () => ({ sendMessage: mockSendMessage }))
 jest.mock('@/lib/messenger-message-formatter', () => ({ formatOrderMessage: mockFormatOrderMessage }))
+const mockLogWebSend = jest.fn((input: unknown): Promise<void> => { void input; return Promise.resolve() })
+jest.mock('@/lib/messenger/web-send-log', () => ({ WEB_ORDER_LINE: '🧾 Sent the order summary', logWebSend: mockLogWebSend }))
 
 const ORDER_ID = '4c4b9e0a-8f2d-4a51-9d15-0f4d8c9a1b2c'
 const TENANT_ID = '9a1b2c3d-4e5f-4a51-9d15-0f4d8c9a1b2c'
@@ -184,6 +186,37 @@ describe('POST /api/messenger/send-order-public', () => {
 
     expect(response.status).toBe(200)
     expect(body).toEqual({ success: true, message: 'Order message sent' })
+  })
+
+  test('writes one chat-log line for the stored PSID after a successful send', async () => {
+    installAdminFake()
+    const { POST } = await import('@/app/api/messenger/send-order-public/route')
+
+    await POST(makeRequest())
+
+    expect(mockLogWebSend).toHaveBeenCalledTimes(1)
+    expect(mockLogWebSend).toHaveBeenCalledWith({ tenantId: TENANT_ID, psid: 'psid-123456', body: '🧾 Sent the order summary' })
+  })
+
+  test('writes no chat-log line when Meta refused the send', async () => {
+    installAdminFake()
+    mockSendMessage.mockResolvedValueOnce(false)
+    const { POST } = await import('@/app/api/messenger/send-order-public/route')
+
+    await POST(makeRequest())
+
+    expect(mockLogWebSend).not.toHaveBeenCalled()
+  })
+
+  test('a chat-log failure never fails the send', async () => {
+    installAdminFake()
+    mockLogWebSend.mockRejectedValueOnce(new Error('db down'))
+    const { POST } = await import('@/app/api/messenger/send-order-public/route')
+
+    const response = await POST(makeRequest())
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ success: true, message: 'Order message sent' })
   })
 
   test('still reports partial success when the mark-as-sent UPDATE errors', async () => {

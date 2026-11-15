@@ -4,6 +4,7 @@ import { getActivePageById } from '@/lib/facebook/page-tokens'
 import { sendMessage } from '@/lib/facebook-api'
 import { formatOrderMessage } from '@/lib/messenger-message-formatter'
 import { readStoreWording } from '@/lib/messenger/store-wording'
+import { logWebSend, WEB_ORDER_LINE } from '@/lib/messenger/web-send-log'
 
 /**
  * Proactive order message sending endpoint
@@ -178,6 +179,8 @@ export async function POST(request: NextRequest) {
     )
 
     if (sent) {
+      // Its echo carries our metadata and is skipped, so the chat log hears it here.
+      await logWebSend({ tenantId, psid: storedPsid, body: WEB_ORDER_LINE }).catch(() => undefined)
       // Mark as sent - must verify this succeeds to prevent duplicate sends
       const { error: updateError } = await supabase
         .from('orders')

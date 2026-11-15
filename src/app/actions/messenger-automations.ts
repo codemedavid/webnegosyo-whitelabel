@@ -132,7 +132,7 @@ async function sendMessengerTest(tenantId: string, rawAction: unknown): Promise<
   const page = bundle.facebookPageRowId ? await getTenantActivePageById(tenantId, bundle.facebookPageRowId) : null
   if (!page) return { ok: false, error: 'Connect your Facebook Page first.' }
 
-  const session = await touchSession({ tenantId, pageId: page.page_id, psid: testerPsid, now: new Date(), isInbound: false })
+  const session = await touchSession({ tenantId, pageId: page.page_id, psid: testerPsid, now: new Date(), inboundAt: null })
   const linkToken = session ? createMessengerLinkToken(session.id) : null
   const result = await sendMessages(page.page_access_token, testerPsid, buildReply(action.data, withPreviewData({ store: bundle.store, linkToken, messages: bundle.settings.messages })))
   return result.ok ? { ok: true } : { ok: false, error: testSendError(result.error.code, result.error.subcode) }

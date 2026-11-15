@@ -3,15 +3,19 @@ import * as Device from "expo-device";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { APPROVAL_PUSH_CATEGORIES, APPROVALS_CHANNEL_ID } from "./approvals/push-route";
+import { isPushForViewedChat } from "./messenger-chat/viewed-chat";
 
 // Configure how notifications appear when app is in foreground
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
+  handleNotification: async (notification) => {
+    const isQuiet = isPushForViewedChat(notification.request.content.data);
+    return {
+      shouldPlaySound: !isQuiet,
+      shouldSetBadge: !isQuiet,
+      shouldShowBanner: !isQuiet,
+      shouldShowList: !isQuiet,
+    };
+  },
 });
 
 // Track whether we've already (re)created the high-importance "orders" channel
@@ -97,9 +101,10 @@ export const CHAT_ALERTS_CHANNEL_ID = "chat-alerts";
 let chatAlertsChannelReady = false;
 
 /**
- * The "chat-alerts" Android channel: a Messenger customer asked for a person,
- * typed an order, or wrote while staff had the bot paused. HIGH with the
- * default sound, never the order ringtone (a chat is not an order yet).
+ * The "chat-alerts" Android channel: a Messenger customer wrote (one push per
+ * chat until someone reads it or 10 minutes pass), asked for a person, typed
+ * an order, or wrote while staff had the bot paused. HIGH with the default
+ * sound, never the order ringtone (a chat is not an order yet).
  * Created at startup, never deleted. No-op on iOS.
  */
 export async function ensureChatAlertsChannel(): Promise<void> {
