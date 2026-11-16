@@ -136,7 +136,7 @@ export function BrandStep({ draft, update, assets, uploadPhoto, removePhoto, bra
           <div className="space-y-1.5">
             <p className="text-[15px] font-semibold" style={{ color: OB.ink }}>Your place or your best dish</p>
             <p className="text-[13px] leading-relaxed" style={{ color: OB.muted }}>
-              Optional. It helps us match the feel, and it goes on your welcome banner.
+              Optional. It helps us match the feel, and it can go at the top of your menu.
             </p>
           </div>
         </div>

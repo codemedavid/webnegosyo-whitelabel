@@ -414,7 +414,8 @@ export function OnboardingWizard({ token, view, onSubmitted }: OnboardingWizardP
         <aside className="hidden lg:block lg:p-4 lg:pb-28" aria-label="Preview of your store">
           <div className="sticky top-4 flex h-[calc(100dvh-9rem)] min-h-[560px] flex-col items-center justify-center rounded-3xl transition-colors duration-700" style={{ backgroundColor: ACCENT_SOFT }}>
             <ColorRipple color={brand ?? OB.ink} />
-            <div className="relative w-full max-w-[290px]">{preview}</div>
+            {/* With a kit the page tabs sit under the phone: a narrower phone keeps them above the footer. */}
+            <div className={`relative w-full ${kit ? 'max-w-[250px]' : 'max-w-[290px]'}`}>{preview}</div>
           </div>
         </aside>
       )}

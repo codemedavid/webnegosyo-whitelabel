@@ -170,7 +170,7 @@ export function KitScreenTabs({ screen, onChange }: { screen: KitScreen; onChang
           role="tab"
           aria-selected={screen === item}
           onClick={() => onChange(item)}
-          className="min-h-9 rounded-full px-2.5 text-[12px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ob-accent,#17130F)]"
+          className="min-h-9 whitespace-nowrap rounded-full px-2 text-[11.5px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ob-accent,#17130F)]"
           style={{ backgroundColor: screen === item ? '#17130F' : 'transparent', color: screen === item ? '#FFFFFF' : '#5C544D' }}
         >
           {KIT_SCREEN_LABELS[item]}
