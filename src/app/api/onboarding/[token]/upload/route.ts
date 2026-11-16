@@ -9,12 +9,19 @@ import { findOnboardingForToken } from '@/lib/onboarding/access'
 import { publicAssets, updateOnboardingAssets, type OnboardingAssets } from '@/lib/onboarding/repository'
 import { MAX_MENU_PHOTOS } from '@/lib/onboarding/answers'
 import { extractBrandColorFromImage } from '@/lib/onboarding/logo-color'
+import { logoSwatchesFromImage } from '@/lib/brand-kit/extract-server'
+import { newRecord } from '@/lib/brand-kit/record'
+import type { LogoSwatches } from '@/lib/brand-kit/swatches'
 
 /**
  * /api/onboarding/[token]/upload — the wizard's logo and menu photos.
  *
- *   POST (multipart: file, kind=logo|menu)  upload, remember on the set-up
- *   DELETE { kind: 'menu', index }          forget one menu photo
+ *   POST (multipart: file, kind=logo|menu|vibe)  upload, remember on the set-up
+ *   DELETE { kind: 'menu', index } | { kind: 'logo' | 'vibe' }  forget one
+ *
+ * A logo's swatches are read at upload (brand kit, `assets.brandKit`); the
+ * vision read follows from /brand-read. The optional "vibe" photo (the place
+ * or a dish) feeds that read and the launch hero.
  *
  * Same discipline as payment-proof uploads: bytes are sniffed (JPEG/PNG/WEBP
  * only), the server picks folder and file name, ImageKit never overwrites.
@@ -35,7 +42,7 @@ const EXTENSIONS: Readonly<Record<DetectedImageMime, string>> = {
 }
 
 type RouteContext = { params: Promise<{ token: string }> }
-type UploadKind = 'logo' | 'menu'
+type UploadKind = 'logo' | 'menu' | 'vibe'
 
 function respond(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status, headers: NO_STORE })
@@ -48,8 +55,15 @@ async function resolve(context: RouteContext) {
   return onboarding ? { admin, onboarding } : null
 }
 
-function withUpload(assets: OnboardingAssets, kind: UploadKind, url: string, logoColor: string | null): OnboardingAssets | null {
-  if (kind === 'logo') return { ...assets, logoUrl: url, logoColor }
+interface LogoReadings { color: string | null; swatches: LogoSwatches | null }
+
+function withUpload(assets: OnboardingAssets, kind: UploadKind, url: string, logo: LogoReadings): OnboardingAssets | null {
+  if (kind === 'logo') {
+    const brandKit = logo.swatches ? newRecord(url, assets.vibeUrl ?? null, logo.swatches) : null
+    return { ...assets, logoUrl: url, logoColor: logo.color, brandKit }
+  }
+  // A new photo keeps the logo's pixels; the read runs again with it (usableRecord drops the old one).
+  if (kind === 'vibe') return { ...assets, vibeUrl: url }
   const menu = assets.menuImageUrls ?? []
   if (menu.length >= MAX_MENU_PHOTOS) return null
   return { ...assets, menuImageUrls: [...menu, url] }
@@ -67,7 +81,7 @@ async function readImage(request: NextRequest): Promise<{ kind: UploadKind; byte
     return respond({ error: 'Expected a photo upload.' }, 400)
   }
   const kind = form.get('kind')
-  if (kind !== 'logo' && kind !== 'menu') return respond({ error: 'Unknown upload.' }, 400)
+  if (kind !== 'logo' && kind !== 'menu' && kind !== 'vibe') return respond({ error: 'Unknown upload.' }, 400)
   const file = form.get('file')
   if (!file || typeof file === 'string' || file.size === 0) return respond({ error: 'No photo was attached.' }, 400)
   if (file.size > MAX_FILE_BYTES) return respond({ error: 'That photo is too large (max 4MB).' }, 413)
@@ -111,9 +125,11 @@ export async function POST(request: NextRequest, context: RouteContext): Promise
       mimeType: image.mime,
     })
     // Read now, not at build time, so the wizard re-themes to the brand the moment the logo lands.
-    const logoColor = image.kind === 'logo' ? await readLogoColor(image.bytes) : null
+    const readings: LogoReadings = image.kind === 'logo'
+      ? await Promise.all([readLogoColor(image.bytes), logoSwatchesFromImage(Buffer.from(image.bytes))]).then(([color, swatches]) => ({ color, swatches }))
+      : { color: null, swatches: null }
     // Applied to the row as it is NOW, so a parallel upload is never erased.
-    const assets = await updateOnboardingAssets(found.admin, found.onboarding.id, (current) => withUpload(current, image.kind, uploaded.url, logoColor))
+    const assets = await updateOnboardingAssets(found.admin, found.onboarding.id, (current) => withUpload(current, image.kind, uploaded.url, readings))
     if (!assets) return respond({ error: `Up to ${MAX_MENU_PHOTOS} menu photos.` }, 409)
     return respond({ success: true, assets: publicAssets(assets) })
   } catch (error) {
@@ -138,13 +154,16 @@ export async function DELETE(request: NextRequest, context: RouteContext): Promi
   const index = typeof body?.index === 'number' ? body.index : -1
   const isMenuPhoto = body?.kind === 'menu' && Number.isInteger(index) && index >= 0 && index < menu.length
   const isLogo = body?.kind === 'logo'
-  if (!isMenuPhoto && !isLogo) return respond({ error: 'Nothing to remove.' }, 400)
+  const isVibe = body?.kind === 'vibe'
+  if (!isMenuPhoto && !isLogo && !isVibe) return respond({ error: 'Nothing to remove.' }, 400)
 
   // Remove the photo the buyer saw at that index, from the row as it is now.
   const removedUrl = menu[index]
   const withoutPhoto = (current: OnboardingAssets): OnboardingAssets => isLogo
-    ? { ...current, logoUrl: null, logoColor: null }
-    : { ...current, menuImageUrls: (current.menuImageUrls ?? []).filter((url) => url !== removedUrl) }
+    ? { ...current, logoUrl: null, logoColor: null, brandKit: null }
+    : isVibe
+      ? { ...current, vibeUrl: null }
+      : { ...current, menuImageUrls: (current.menuImageUrls ?? []).filter((url) => url !== removedUrl) }
   try {
     const assets = await updateOnboardingAssets(found.admin, found.onboarding.id, withoutPhoto)
     return respond({ success: true, assets: assets ? publicAssets(assets) : null })

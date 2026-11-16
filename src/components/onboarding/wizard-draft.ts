@@ -24,6 +24,7 @@ import {
 } from '@/lib/onboarding/goals'
 import { isStoreType, type StoreType } from '@/lib/onboarding/store-type'
 import { WIZARD_STEPS, type WizardStep } from '@/lib/onboarding/wizard-steps'
+import { brandKitOverridesSchema, type BrandKitOverrides } from '@/lib/brand-kit/kit'
 
 export interface WizardDraft {
   goals: GoalId[]
@@ -34,6 +35,8 @@ export interface WizardDraft {
   storeType: StoreType | ''
   /** '' = use the color read from the logo. */
   brandColor: string
+  /** The owner's taps on the brand kit card; {} = follow the logo. */
+  brandKit: BrandKitOverrides
   menuText: string
   bestSellers: [string, string, string]
   orderTypes: OnboardingOrderType[]
@@ -57,6 +60,7 @@ export function emptyDraft(businessName: string): WizardDraft {
     storeName: businessName,
     storeType: '',
     brandColor: '',
+    brandKit: {},
     menuText: '',
     bestSellers: ['', '', ''],
     orderTypes: ['pickup', 'delivery'],
@@ -85,6 +89,7 @@ export function draftToAnswers(draft: WizardDraft): { ok: true; answers: Onboard
     storeName: draft.storeName,
     storeType: draft.storeType,
     brandColor: draft.brandColor || null,
+    brandKit: Object.keys(draft.brandKit).length > 0 ? draft.brandKit : null,
     menuText: draft.menuText,
     bestSellers: draft.bestSellers.map((name) => name.trim()).filter(Boolean),
     orderTypes: draft.orderTypes,
@@ -230,6 +235,7 @@ const RESTORE_CHECKS: Partial<Record<keyof WizardDraft, (value: unknown) => bool
   orderTypes: (value) => isArrayOf(value, isOneOf(ONBOARDING_ORDER_TYPES)),
   storeType: (value) => value === '' || isStoreType(value),
   brandColor: (value) => value === '' || (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value)),
+  brandKit: (value) => brandKitOverridesSchema.safeParse(value).success,
   closedDays: (value) => isArrayOf(value, (item) => Number.isInteger(item) && (item as number) >= 0 && (item as number) <= 6),
 }
 

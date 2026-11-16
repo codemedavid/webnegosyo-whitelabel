@@ -14,6 +14,9 @@ export const CLIENT_EVENTS = [
   'shared',
   'qr_shown',
   'choices_done',
+  /** The logo's brand kit finished reading / the owner changed something in it. */
+  'brand_kit_ready',
+  'brand_kit_edited',
 ] as const
 
 /** Written by the server where the thing actually happens. */

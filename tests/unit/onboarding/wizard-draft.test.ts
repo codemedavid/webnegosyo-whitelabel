@@ -201,3 +201,21 @@ describe('toggleBestSeller', () => {
     expect(toggleBestSeller(['Adobo', 'Sisig', 'Halo-halo'], ' sisig ')).toEqual(['Adobo', 'Halo-halo', ''])
   })
 })
+
+describe('brand kit taps in the draft', () => {
+  const ready = (): WizardDraft => ({ ...emptyDraft('Migos'), storeType: 'restaurant', orderTypes: ['pickup'] })
+
+  it('no taps send no brandKit; taps travel to the answers', () => {
+    const none = draftToAnswers(ready())
+    expect(none.ok && none.answers.brandKit).toBeNull()
+    const tapped = draftToAnswers({ ...ready(), brandKit: { mood: 'rustic', mode: 'dark', primary: '#1e5631' } })
+    expect(tapped.ok && tapped.answers.brandKit).toEqual({ mood: 'rustic', mode: 'dark', primary: '#1e5631' })
+  })
+
+  it('a tampered saved kit is dropped, a good one restored', () => {
+    const fallback = emptyDraft('Migos')
+    expect(restoreDraft(fallback, { brandKit: { mood: 'evil' } }).brandKit).toEqual({})
+    expect(restoreDraft(fallback, { brandKit: { primary: 'javascript:' } }).brandKit).toEqual({})
+    expect(restoreDraft(fallback, { brandKit: { fontPair: 'retro slab' } }).brandKit).toEqual({ fontPair: 'retro slab' })
+  })
+})

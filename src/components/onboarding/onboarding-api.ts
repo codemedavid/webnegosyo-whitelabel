@@ -8,6 +8,7 @@ import type { PublicOnboardingAssets } from '@/lib/onboarding/repository'
 import type { MenuReadView } from '@/lib/onboarding/menu-read'
 import type { LaunchComboView } from '@/lib/onboarding/launch-offers'
 import type { OnboardingView } from '@/lib/onboarding/view'
+import type { BrandKitRecord } from '@/lib/brand-kit/record'
 
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: string }
 
@@ -33,14 +34,16 @@ export function fetchOnboardingView(token: string): Promise<ApiResult<Onboarding
   return call(base(token), { method: 'GET' }, (body) => body.view as OnboardingView)
 }
 
-export function uploadOnboardingPhoto(token: string, kind: 'logo' | 'menu', file: File): Promise<ApiResult<PublicOnboardingAssets>> {
+export type OnboardingPhotoKind = 'logo' | 'menu' | 'vibe'
+
+export function uploadOnboardingPhoto(token: string, kind: OnboardingPhotoKind, file: File): Promise<ApiResult<PublicOnboardingAssets>> {
   const form = new FormData()
   form.append('kind', kind)
   form.append('file', file, file.name || `${kind}.jpg`)
   return call(`${base(token)}/upload`, { method: 'POST', body: form }, (body) => body.assets as PublicOnboardingAssets)
 }
 
-export function removeOnboardingPhoto(token: string, kind: 'logo' | 'menu', index = 0): Promise<ApiResult<PublicOnboardingAssets>> {
+export function removeOnboardingPhoto(token: string, kind: OnboardingPhotoKind, index = 0): Promise<ApiResult<PublicOnboardingAssets>> {
   return call(
     `${base(token)}/upload`,
     { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, index }) },
@@ -125,4 +128,13 @@ export function trackOnboardingEvent(token: string, event: string): void {
   } catch {
     // Measurement never breaks the set-up.
   }
+}
+
+/** Poll (and, the first time for this logo, start) the AI read of the logo. */
+export function requestOnboardingBrandRead(token: string, hints: { storeName?: string; storeType?: string }): Promise<ApiResult<BrandKitRecord | null>> {
+  return call(
+    `${base(token)}/brand-read`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(hints) },
+    (body) => (body.brandKit ?? null) as BrandKitRecord | null,
+  )
 }

@@ -3,7 +3,10 @@
 import { useCallback, useRef, useState } from 'react'
 import { Search, ShoppingCart, Star } from 'lucide-react'
 import { STORE_LOOKS, STORE_TYPES, type StoreLook, type StoreType } from '@/lib/onboarding/store-type'
-import { storePalette, type StorePalette } from './onboarding-theme'
+import { kitPalette, storePalette, type StorePalette } from './onboarding-theme'
+import type { BrandKit } from '@/lib/brand-kit/kit'
+import { FONT_PAIRS } from '@/lib/storefront-theme'
+import { KitScreenBody, KitScreenTabs, type KitScreen } from './kit-preview-screens'
 import type { PreviewMenuRow } from './preview-menu'
 
 /**
@@ -26,6 +29,8 @@ export interface StorePreviewProps {
   logoUrl: string | null
   rows: PreviewMenuRow[]
   look: StoreLook
+  /** The brand kit, once there is a logo: the preview then wears it and shows cart, checkout and status too. */
+  kit?: BrandKit | null
 }
 
 export function PhoneFrame({ children, label }: { children: React.ReactNode; label: string }) {
@@ -41,9 +46,9 @@ export function PhoneFrame({ children, label }: { children: React.ReactNode; lab
 }
 
 /** The strip under the notch, so a screen never starts behind it. */
-function StatusBar({ color = '#FFFFFF' }: { color?: string }) {
+function StatusBar({ color = '#FFFFFF', ink = '#111111' }: { color?: string; ink?: string }) {
   return (
-    <div className="flex shrink-0 items-start px-6 pt-[13px] text-[11px] font-semibold text-[#111]" style={{ height: STATUS_BAR_PX, backgroundColor: color }} aria-hidden>
+    <div className="flex shrink-0 items-start px-6 pt-[13px] text-[11px] font-semibold" style={{ height: STATUS_BAR_PX, backgroundColor: color, color: ink }} aria-hidden>
       9:41
     </div>
   )
@@ -103,7 +108,7 @@ function BistroCards({ rows, palette }: { rows: PreviewMenuRow[]; palette: Store
   return (
     <ul className="grid grid-cols-2 gap-2">
       {rows.map((row) => (
-        <li key={`${row.name}-${row.isBestSeller}`} className="flex flex-col items-start gap-1.5 rounded-lg border bg-white px-2.5 py-2" style={{ borderColor: palette.border }}>
+        <li key={`${row.name}-${row.isBestSeller}`} className="flex flex-col items-start gap-1.5 rounded-lg border px-2.5 py-2" style={{ borderColor: palette.border, backgroundColor: palette.surface }}>
           <span className="line-clamp-2 text-[10px] font-bold uppercase leading-tight tracking-wide" style={{ color: palette.text }}>{row.name}</span>
           <Price row={row} palette={palette} />
           <span className="rounded-full px-2 py-0.5 text-[9px] font-semibold" style={{ backgroundColor: palette.button, color: palette.buttonInk }}>Add</span>
@@ -210,44 +215,71 @@ function CafeRails({ rows, palette }: { rows: PreviewMenuRow[]; palette: StorePa
   )
 }
 
-export function StorePreviewPhone({ storeName, tagline, storeType, brand, logoUrl, rows, look }: StorePreviewProps) {
-  const palette = storePalette(brand, storeType, storeName)
+/** The hero of a kit store: its brand band with the logo, in the kit's heading font. */
+function KitHero({ kit, name, line, palette, logoUrl }: { kit: BrandKit; name: string; line: string; palette: StorePalette; logoUrl: string | null }) {
+  const font = FONT_PAIRS[kit.fontPair]
+  return (
+    <div className="mx-3 mt-2 flex flex-col items-center rounded-2xl px-4 py-4 text-center transition-colors duration-500" style={{ backgroundColor: palette.brand }}>
+      {logoUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={logoUrl} alt="" className="mb-2 h-11 w-11 rounded-xl bg-white object-contain p-1" />
+      )}
+      <p className="line-clamp-2 text-[18px] leading-tight" style={{ color: palette.brandInk, fontFamily: font.heading, fontWeight: font.headingWeight }}>{name}</p>
+      <p className="mt-1 line-clamp-2 text-[11px]" style={{ color: palette.brandInk }}>{line}</p>
+    </div>
+  )
+}
+
+export function StorePreviewPhone({ storeName, tagline, storeType, brand, logoUrl, rows, look, kit = null }: StorePreviewProps) {
+  const [screen, setScreen] = useState<KitScreen>('menu')
+  const palette = kit ? kitPalette(kit) : storePalette(brand, storeType, storeName)
   const name = storeName.trim() || 'Your store'
   const line = tagline.trim() || (storeType ? STORE_TYPES[storeType].heroLine : 'Order online in a few taps')
+  const shownScreen = kit ? screen : 'menu'
+  const barColor = kit ? palette.surface : '#FFFFFF'
 
   return (
-    <PhoneFrame label={`Preview of ${name}`}>
-      <div className="flex h-full flex-col bg-white">
-        <StatusBar />
-        <div className="flex shrink-0 items-center gap-2 border-b px-3 pb-2.5" style={{ borderColor: palette.border }}>
-          <span className="h-7 w-7 shrink-0 overflow-hidden rounded-full ring-1 ring-black/5">
-            {logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={logoUrl} alt="" className="h-full w-full object-contain" />
-            ) : (
-              <Monogram name={name} palette={palette} />
-            )}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-[12px] font-bold" style={{ color: palette.text }}>{name}</span>
-          <ShoppingCart className="h-4 w-4 shrink-0" style={{ color: palette.text }} aria-hidden />
-        </div>
+    <div>
+      <PhoneFrame label={`Preview of ${name}`}>
+        <div className="flex h-full flex-col" style={{ backgroundColor: barColor }}>
+          <StatusBar color={barColor} ink={kit ? palette.text : undefined} />
+          {shownScreen !== 'menu' && kit ? (
+            <KitScreenBody screen={shownScreen} kit={kit} rows={rows} storeName={name} />
+          ) : (
+            <>
+              <div className="flex shrink-0 items-center gap-2 border-b px-3 pb-2.5" style={{ borderColor: palette.border, backgroundColor: barColor }}>
+                <span className="h-7 w-7 shrink-0 overflow-hidden rounded-full ring-1 ring-black/5">
+                  {logoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={logoUrl} alt="" className="h-full w-full bg-white object-contain" />
+                  ) : (
+                    <Monogram name={name} palette={palette} />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[12px] font-bold" style={{ color: palette.text }}>{name}</span>
+                <ShoppingCart className="h-4 w-4 shrink-0" style={{ color: palette.text }} aria-hidden />
+              </div>
 
-        <div className="min-h-0 flex-1 overflow-hidden transition-colors duration-500" style={{ backgroundColor: palette.background }}>
-          <Hero look={look} name={name} line={line} palette={palette} />
-          <div className="mx-3 mt-3 flex items-center gap-1.5 rounded-full border bg-white px-3 py-1.5" style={{ borderColor: palette.border }}>
-            <Search className="h-3 w-3" style={{ color: palette.textMuted }} aria-hidden />
-            <span className="text-[10px]" style={{ color: palette.textMuted }}>Search the menu</span>
-          </div>
-          <div className="mt-2.5 flex gap-1.5 px-3">
-            <span className="rounded-full px-2.5 py-1 text-[10px] font-bold transition-colors duration-500" style={{ backgroundColor: palette.button, color: palette.buttonInk }}>All items</span>
-            <span className="rounded-full border bg-white px-2.5 py-1 text-[10px] font-semibold" style={{ borderColor: palette.border, color: palette.text }}>Best sellers</span>
-          </div>
-          <div className="px-3 pt-3">
-            <MenuBody look={look} rows={rows} palette={palette} />
-          </div>
+              <div className="min-h-0 flex-1 overflow-hidden transition-colors duration-500" style={{ backgroundColor: palette.background }}>
+                {kit ? <KitHero kit={kit} name={name} line={line} palette={palette} logoUrl={logoUrl} /> : <Hero look={look} name={name} line={line} palette={palette} />}
+                <div className="mx-3 mt-3 flex items-center gap-1.5 rounded-full border px-3 py-1.5" style={{ borderColor: palette.border, backgroundColor: kit ? palette.surface : '#FFFFFF' }}>
+                  <Search className="h-3 w-3" style={{ color: palette.textMuted }} aria-hidden />
+                  <span className="text-[10px]" style={{ color: palette.textMuted }}>Search the menu</span>
+                </div>
+                <div className="mt-2.5 flex gap-1.5 px-3">
+                  <span className="rounded-full px-2.5 py-1 text-[10px] font-bold transition-colors duration-500" style={{ backgroundColor: palette.button, color: palette.buttonInk }}>All items</span>
+                  <span className="rounded-full border px-2.5 py-1 text-[10px] font-semibold" style={{ borderColor: palette.border, color: palette.text, backgroundColor: kit ? palette.surface : '#FFFFFF' }}>Best sellers</span>
+                </div>
+                <div className="px-3 pt-3">
+                  <MenuBody look={look} rows={rows} palette={palette} />
+                </div>
+              </div>
+            </>
+          )}
         </div>
-      </div>
-    </PhoneFrame>
+      </PhoneFrame>
+      {kit && <KitScreenTabs screen={screen} onChange={setScreen} />}
+    </div>
   )
 }
 

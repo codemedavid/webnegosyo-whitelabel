@@ -8,6 +8,9 @@ import { MAX_MENU_PHOTOS } from '@/lib/onboarding/answers'
 import type { PublicOnboardingAssets } from '@/lib/onboarding/repository'
 import { FOCUS_RING, GroupLabel, INPUT_CLASS, OB, OptionTile, PhotoSlot, QuestionHeading, handleRadioGroupKeyDown } from './onboarding-ui'
 import { ColorPicker } from './color-picker'
+import { BrandKitCard } from './brand-kit-card'
+import type { BrandKit } from '@/lib/brand-kit/kit'
+import type { OnboardingPhotoKind } from './onboarding-api'
 import { MenuPhotoGrid } from './menu-photo-grid'
 import { Stagger } from './motion/parts'
 import type { WizardDraft } from './wizard-draft'
@@ -19,8 +22,8 @@ export interface StepProps {
 
 export interface PhotoProps {
   assets: PublicOnboardingAssets
-  uploadPhoto: (kind: 'logo' | 'menu', file: File) => Promise<string | null>
-  removePhoto: (kind: 'logo' | 'menu', index?: number) => Promise<string | null>
+  uploadPhoto: (kind: OnboardingPhotoKind, file: File) => Promise<string | null>
+  removePhoto: (kind: OnboardingPhotoKind, index?: number) => Promise<string | null>
 }
 
 const STORE_TYPE_ICONS: Record<StoreType, LucideIcon> = {
@@ -77,12 +80,15 @@ export function StoreStep({ draft, update, eyebrow }: StepProps & { eyebrow: str
 interface BrandStepProps extends StepProps, PhotoProps {
   brand: string
   eyebrow: string
+  /** The kit read from the logo (null until there is a logo). */
+  kit: BrandKit | null
+  isReadingBrand: boolean
 }
 
-export function BrandStep({ draft, update, assets, uploadPhoto, removePhoto, brand, eyebrow }: BrandStepProps) {
+export function BrandStep({ draft, update, assets, uploadPhoto, removePhoto, brand, eyebrow, kit, isReadingBrand }: BrandStepProps) {
   return (
     <div className="space-y-9">
-      <QuestionHeading eyebrow={eyebrow} title="Make it look like you" lede="Your logo and color go on every page. Our AI picks a layout that fits your menu." />
+      <QuestionHeading eyebrow={eyebrow} title="Make it look like you" lede="Add your logo. We read its colors, feel and lettering, then design every page from it." />
       <div className="grid grid-cols-[9rem_minmax(0,1fr)] items-center gap-5 sm:grid-cols-[11rem_minmax(0,1fr)]">
         <PhotoSlot
           label="Add logo"
@@ -91,27 +97,50 @@ export function BrandStep({ draft, update, assets, uploadPhoto, removePhoto, bra
           isContain
           onUpload={async (file) => {
             const error = await uploadPhoto('logo', file)
-            // A new logo brings its own color: let it take over from an earlier pick.
-            if (!error) update({ brandColor: '' })
+            // A new logo brings its own kit: let it take over from earlier picks.
+            if (!error) update({ brandColor: '', brandKit: {} })
             return error
           }}
           onRemove={() => removePhoto('logo')}
         />
         <div className="space-y-1.5">
           <p className="text-[15px] font-semibold" style={{ color: OB.ink }}>
-            {assets.logoUrl ? 'We read your color from it' : 'Your logo'}
+            {assets.logoUrl ? 'Got it' : 'Your logo'}
           </p>
           <p className="text-[13px] leading-relaxed" style={{ color: OB.muted }}>
             {assets.logoUrl
-              ? 'Pick a different one below if it is not quite right.'
+              ? 'Change anything below if it is not quite right.'
               : 'A logo on a plain background works best. No logo yet? Skip this. We make one from your store name.'}
           </p>
         </div>
       </div>
-      <div className="space-y-4">
-        <GroupLabel hint="Buttons, prices and headers use it.">Brand color</GroupLabel>
-        <ColorPicker value={brand} logoColor={assets.logoColor} storeType={draft.storeType} onChange={(color) => update({ brandColor: color })} />
-      </div>
+
+      {kit ? (
+        <BrandKitCard kit={kit} overrides={draft.brandKit} isReading={isReadingBrand} onChange={(brandKit) => update({ brandKit })} />
+      ) : (
+        <div className="space-y-4">
+          <GroupLabel hint="Buttons, prices and headers use it.">Brand color</GroupLabel>
+          <ColorPicker value={brand} logoColor={assets.logoColor} storeType={draft.storeType} onChange={(color) => update({ brandColor: color })} />
+        </div>
+      )}
+
+      {assets.logoUrl && (
+        <div className="grid grid-cols-[9rem_minmax(0,1fr)] items-center gap-5 sm:grid-cols-[11rem_minmax(0,1fr)]">
+          <PhotoSlot
+            label="Add photo"
+            hint="Optional"
+            imageUrl={assets.vibeUrl}
+            onUpload={(file) => uploadPhoto('vibe', file)}
+            onRemove={() => removePhoto('vibe')}
+          />
+          <div className="space-y-1.5">
+            <p className="text-[15px] font-semibold" style={{ color: OB.ink }}>Your place or your best dish</p>
+            <p className="text-[13px] leading-relaxed" style={{ color: OB.muted }}>
+              Optional. It helps us match the feel, and it goes on your welcome banner.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

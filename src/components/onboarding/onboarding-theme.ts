@@ -7,6 +7,11 @@
 
 import type { CSSProperties } from 'react'
 import { buildLaunchBranding, STORE_TYPES, type StoreType } from '@/lib/onboarding/store-type'
+import type { BrandKit } from '@/lib/brand-kit/kit'
+import { withLightness } from '@/lib/brand-kit/color'
+import { themeColors, type ThemeColors } from '@/lib/brand-theme/theme'
+
+export type { ThemeColors }
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
 
@@ -101,3 +106,31 @@ export const SUGGESTED_COLORS = [
   { hex: '#b83280', name: 'Berry' },
   { hex: '#7b4a2d', name: 'Cocoa' },
 ] as const
+
+/** The preview palette of a store with a brand kit: the SAME colours the build saves (`themeColors`). */
+export function kitPalette(kit: BrandKit): StorePalette {
+  const colors = themeColors(kit)
+  return {
+    brand: colors.band,
+    brandInk: colors.bandInk,
+    background: colors.background,
+    surface: colors.surface,
+    border: colors.border,
+    text: colors.text,
+    textMuted: colors.textSecondary,
+    button: colors.button,
+    buttonInk: colors.buttonInk,
+    price: colors.brandText,
+  }
+}
+
+/** The wizard's controls in the kit's button colour; the page behind them stays light. */
+export function kitAccentStyle(kit: BrandKit): CSSProperties {
+  const colors = themeColors(kit)
+  return {
+    '--ob-accent': colors.button,
+    '--ob-accent-ink': colors.buttonInk,
+    // Owner-facing text sits on it, so a dark store still gets a pale wash of its colour here.
+    '--ob-accent-soft': kit.mode === 'dark' ? withLightness(kit.roles.primary, 0.95, 0.03) : colors.background,
+  } as CSSProperties
+}

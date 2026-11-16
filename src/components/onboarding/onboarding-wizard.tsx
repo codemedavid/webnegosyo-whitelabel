@@ -9,11 +9,13 @@ import { STORE_TYPES } from '@/lib/onboarding/store-type'
 import type { PublicOnboardingAssets } from '@/lib/onboarding/repository'
 import type { MenuReadView } from '@/lib/onboarding/menu-read'
 import type { OnboardingView } from '@/lib/onboarding/view'
-import { removeOnboardingPhoto, signInNewOwner, submitOnboarding, trackOnboardingEvent, uploadOnboardingPhoto } from './onboarding-api'
+import { removeOnboardingPhoto, signInNewOwner, submitOnboarding, trackOnboardingEvent, uploadOnboardingPhoto, type OnboardingPhotoKind } from './onboarding-api'
 import { ACCENT_SOFT, ErrorNote, FOCUS_RING, OB, PrimaryButton, Shimmer, TextButton } from './onboarding-ui'
 import { ChapterBreakOverlay, ColorRipple } from './motion/parts'
 import { chapterBreakFor, type ChapterBreak } from './motion/moments'
-import { accentStyle, resolveBrandColor } from './onboarding-theme'
+import { accentStyle, kitAccentStyle, resolveBrandColor } from './onboarding-theme'
+import { onboardingKit } from '@/lib/onboarding/brand-kit'
+import { useBrandRead } from './use-brand-read'
 import { StorePreviewPhone, type StorePreviewProps } from './store-preview-phone'
 import { previewMenuRows, type PreviewMenuRow } from './preview-menu'
 import { ChannelsStep, DailyOrdersStep, GoalsStep, PlanStep, TypicalOrderStep, WelcomeStep } from './wizard-about'
@@ -41,6 +43,7 @@ const STEP_SHIFT_PX = 28
 /** Long enough to see the card light up, short enough to feel instant. */
 const AUTO_ADVANCE_MS = 280
 const MENU_STEP_INDEX = WIZARD_STEPS.indexOf('menu')
+const BRAND_STEP_INDEX = WIZARD_STEPS.indexOf('brand')
 /** The phone only earns its space where answers change it. */
 const PREVIEW_STEPS: ReadonlySet<WizardStep> = new Set(['brand', 'menu'])
 const ABOUT_STEPS: ReadonlySet<WizardStep> = new Set(['welcome', 'goals', 'channels', 'daily', 'typical', 'plan'])
@@ -221,7 +224,17 @@ export function OnboardingWizard({ token, view, onSubmitted }: OnboardingWizardP
   const isWelcome = step === 'welcome'
   const isLastStep = stepIndex === WIZARD_STEPS.length - 1
   const isAboutChapter = ABOUT_STEPS.has(step)
-  const brand = resolveBrandColor(draft.brandColor, assets.logoColor, draft.storeType)
+  const brandRead = useBrandRead(token, assets.brandKit, { storeName: draft.storeName, storeType: draft.storeType }, stepIndex >= BRAND_STEP_INDEX)
+  // The SAME kit the build will use (record + the owner's taps), so the preview is what launches.
+  const kit = onboardingKit({
+    storeType: draft.storeType,
+    record: brandRead.record,
+    logoUrl: assets.logoUrl,
+    vibeUrl: assets.vibeUrl,
+    brandColor: draft.brandColor,
+    overrides: draft.brandKit,
+  })
+  const brand = kit ? kit.roles.primary : resolveBrandColor(draft.brandColor, assets.logoColor, draft.storeType)
   const look = draft.storeType ? STORE_TYPES[draft.storeType].look : 'shop'
   const menuRead = useMenuRead(token, draft.menuText, assets.menuImageUrls, stepIndex > MENU_STEP_INDEX)
 
@@ -234,14 +247,14 @@ export function OnboardingWizard({ token, view, onSubmitted }: OnboardingWizardP
     setError(null)
   }
 
-  async function uploadPhoto(kind: 'logo' | 'menu', file: File): Promise<string | null> {
+  async function uploadPhoto(kind: OnboardingPhotoKind, file: File): Promise<string | null> {
     const result = await uploadOnboardingPhoto(token, kind, file)
     if (!result.ok) return result.error
     setAssets(result.data)
     return null
   }
 
-  async function removePhoto(kind: 'logo' | 'menu', index = 0): Promise<string | null> {
+  async function removePhoto(kind: OnboardingPhotoKind, index = 0): Promise<string | null> {
     const result = await removeOnboardingPhoto(token, kind, index)
     if (!result.ok) return result.error
     if (result.data) setAssets(result.data)
@@ -256,11 +269,13 @@ export function OnboardingWizard({ token, view, onSubmitted }: OnboardingWizardP
     logoUrl: assets.logoUrl,
     rows: previewRows(menuRead, draft),
     look,
+    kit,
   }
 
   async function submit() {
     // An explicit pick, or the logo color the owner saw in the preview: what they saw is what they get.
-    const mapped = draftToAnswers({ ...draft, brandColor: draft.brandColor || assets.logoColor || '' })
+    // With a brand kit the logo's colors already are the kit: only an explicit pick is sent.
+    const mapped = draftToAnswers({ ...draft, brandColor: draft.brandColor || (kit ? '' : assets.logoColor || '') })
     if (!mapped.ok) return setError(mapped.error)
     if (password.length < MIN_OWNER_PASSWORD) return setError(`Use at least ${MIN_OWNER_PASSWORD} characters for your password`)
 
@@ -316,6 +331,15 @@ export function OnboardingWizard({ token, view, onSubmitted }: OnboardingWizardP
     trackOnboardingEvent(token, stepIndex === 0 ? 'opened' : `screen:${WIZARD_STEPS[stepIndex]}`)
   }, [token, stepIndex, isRestored])
 
+  const isKitRead = brandRead.record?.readState === 'done'
+  const isKitEdited = Object.keys(draft.brandKit).length > 0
+  useEffect(() => {
+    if (isKitRead) trackOnboardingEvent(token, 'brand_kit_ready')
+  }, [token, isKitRead])
+  useEffect(() => {
+    if (isKitEdited) trackOnboardingEvent(token, 'brand_kit_edited')
+  }, [token, isKitEdited])
+
   // Move focus to the new question so screen readers announce it.
   useEffect(() => {
     if (stepIndex > 0) headingRef.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
@@ -351,7 +375,7 @@ export function OnboardingWizard({ token, view, onSubmitted }: OnboardingWizardP
         {step === 'typical' && <TypicalOrderStep {...stepProps} eyebrow={eyebrow} storeName={storeName} onAnswered={advanceAfterAnswer} />}
         {step === 'plan' && <PlanStep draft={draft} storeName={storeName} />}
         {step === 'store' && <StoreStep {...stepProps} eyebrow={eyebrow} />}
-        {step === 'brand' && <BrandStep {...stepProps} {...photoProps} brand={brand ?? OB.ink} eyebrow={eyebrow} />}
+        {step === 'brand' && <BrandStep {...stepProps} {...photoProps} brand={brand ?? OB.ink} eyebrow={eyebrow} kit={kit} isReadingBrand={brandRead.isReading} />}
         {step === 'menu' && <MenuStep {...stepProps} {...photoProps} eyebrow={eyebrow} onUploadingChange={setIsUploadingMenu} />}
         {step === 'ordering' && <OrderingStep {...stepProps} eyebrow={eyebrow} />}
         {step === 'payments' && <PaymentsStep {...stepProps} eyebrow={eyebrow} />}
@@ -366,7 +390,7 @@ export function OnboardingWizard({ token, view, onSubmitted }: OnboardingWizardP
     <form
       onSubmit={handleSubmit}
       noValidate
-      style={accentStyle(isAboutChapter ? null : brand, draft.storeType)}
+      style={!isAboutChapter && kit ? kitAccentStyle(kit) : accentStyle(isAboutChapter ? null : brand, draft.storeType)}
       className={isAboutChapter ? '' : 'lg:grid lg:min-h-[calc(100dvh-4rem)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'}
     >
       <div className={`min-w-0 px-5 pb-40 pt-4 sm:px-8 ${isAboutChapter ? '' : 'lg:flex lg:items-start lg:justify-center lg:px-12 lg:pb-36 lg:pt-8'}`}>
