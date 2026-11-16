@@ -11,6 +11,7 @@ import type { OnboardingBuildStepId, OnboardingSteps, StepState } from './plan'
 import type { LaunchBuildSummary } from './summary'
 import { staleBuildCutoff } from './build-staleness'
 import type { MenuReadRecord } from './menu-read'
+import { usableRecord, type BrandKitRecord } from '@/lib/brand-kit/record'
 
 export type OnboardingStatus = 'awaiting_details' | 'queued' | 'running' | 'ready' | 'failed'
 
@@ -23,13 +24,28 @@ export interface OnboardingAssets {
   menuRead?: MenuReadRecord | null
   /** How many reads this set-up started (capped). */
   menuReadStarts?: number
+  /** The optional photo of the place or a dish (brand step); the logo read looks at it too. */
+  vibeUrl?: string | null
+  /** The logo's swatches + vision read (`BrandKitRecord`, brand-kit/record.ts). Untrusted: re-validated on read. */
+  brandKit?: unknown
+  /** How many logo reads this set-up started (capped). */
+  brandReadStarts?: number
 }
 
-/** What the browser may see of the assets: the photos and the logo color, never the stored read. */
-export type PublicOnboardingAssets = Required<Pick<OnboardingAssets, 'logoUrl' | 'logoColor' | 'menuImageUrls'>>
+/**
+ * What the browser may see of the assets: the photos, the logo color and the
+ * brand kit record (colours and catalog words only), never the stored menu read.
+ */
+export type PublicOnboardingAssets = Required<Pick<OnboardingAssets, 'logoUrl' | 'logoColor' | 'menuImageUrls' | 'vibeUrl'>> & { brandKit: BrandKitRecord | null }
 
 export function publicAssets(assets: OnboardingAssets): PublicOnboardingAssets {
-  return { logoUrl: assets.logoUrl ?? null, logoColor: assets.logoColor ?? null, menuImageUrls: assets.menuImageUrls ?? [] }
+  return {
+    logoUrl: assets.logoUrl ?? null,
+    logoColor: assets.logoColor ?? null,
+    menuImageUrls: assets.menuImageUrls ?? [],
+    vibeUrl: assets.vibeUrl ?? null,
+    brandKit: usableRecord(assets.brandKit, assets.logoUrl, assets.vibeUrl),
+  }
 }
 
 export interface StoreOnboarding {

@@ -25,7 +25,8 @@ import {
   type StoreType,
 } from './store-type'
 import { COPY_LIMITS } from './launch-copy'
-import { ALWAYS_AVAILABLE_HERO, LAUNCH_HEROES, hasOwnPalette, isLaunchHero, launchHeroGuide, type LaunchHero } from './launch-heroes'
+import { ALWAYS_AVAILABLE_HERO, LAUNCH_HEROES, hasOwnPalette, isLaunchHeroId, type LaunchHero, type LaunchHeroId } from './launch-heroes'
+import { allHeroGuides } from './launch-kit-heroes'
 
 export interface MenuShapeRow {
   categoryName: string
@@ -49,7 +50,7 @@ export interface DesignAnswer {
   look: StoreLook
   fontPair: LaunchFontPair | null
   /** Null when the model named no hero this store can have; the rules then choose. */
-  hero: LaunchHero | null
+  hero: LaunchHeroId | null
   reason: string
   /** The model's hero words, unchecked: `cleanLaunchCopy` decides what is used. */
   copy: unknown
@@ -170,9 +171,11 @@ export interface DesignPromptInput {
   tagline?: string | null
   orderTypes: readonly string[]
   shape: MenuShape
-  /** Heroes this store can be filled into (`availableLaunchHeroes`). */
-  heroes: readonly LaunchHero[]
+  /** Heroes this store can be filled into (`availableLaunchHeroes` / `availableKitHeroes`). */
+  heroes: readonly LaunchHeroId[]
   isNeutralBrand: boolean
+  /** What the brand kit read from the logo, when the store has one. */
+  brand?: { mood: string; words: readonly string[]; lettering: string | null; colors: number } | null
   /** The owner already picked the look; the model only picks the hero and writes its words. */
   fixedLook?: StoreLook | null
 }
@@ -187,12 +190,12 @@ const clip = (text: string) => text.trim().slice(0, MAX_PROMPT_NAME)
 export function buildDesignPrompt(input: DesignPromptInput): ChatMessage[] {
   const looks = STORE_LOOK_IDS.map((id) => `- "${id}" (${STORE_LOOKS[id].label}): ${LOOK_GUIDE[id]}`).join('\n')
   const fonts = LAUNCH_FONT_PAIRS.map((pair) => `"${pair}"`).join(', ')
-  const heroes = LAUNCH_HEROES.map((id) => `- "${id}": ${launchHeroGuide(id)}`).join('\n')
+  const heroes = allHeroGuides().map(({ id, guide }) => `- "${id}": ${guide}`).join('\n')
   const system = [
     'You design online menus for Filipino food and drink stores. Pick the ONE storefront look and the ONE hero (the banner above the menu) that fit the store best, then write the hero\'s words.',
     'The menu has no dish photos yet, so every look shows text cards. Heroes with photos use stock photos chosen for the store type.',
     `Looks (if the store data has a fixedLook, answer with that look):\n${looks}`,
-    `Heroes (pick only one listed in the store's availableHeroes; when neutralBrand is true the store's colors are black and white, so heroes with their own colors look richer):\n${heroes}`,
+    `Heroes (pick only one listed in the store's availableHeroes; when neutralBrand is true the store's colors are black and white, so heroes with their own colors look richer; when the store has a brand, every hero is painted in the brand's own colors, so pick the one whose feel matches brand.mood and the logo):\n${heroes}`,
     `Font pairings: ${fonts}.`,
     [
       'Hero words: warm, short, plain English (a Filipino word is fine). Write about the food this store actually sells, using its categories and dish names.',
@@ -218,6 +221,7 @@ export function buildDesignPrompt(input: DesignPromptInput): ChatMessage[] {
     availableHeroes: input.heroes,
     neutralBrand: input.isNeutralBrand,
     ...(input.fixedLook ? { fixedLook: input.fixedLook } : {}),
+    ...(input.brand ? { brand: input.brand } : {}),
   }
   return [
     { role: 'system', content: system },
@@ -248,7 +252,7 @@ function firstJsonObject(content: string): unknown {
  * The model's answer if it names a catalog look; null for anything else. A
  * hero outside `heroes` (the ones this store can have) is dropped, not trusted.
  */
-export function parseDesignAnswer(content: string, heroes: readonly LaunchHero[] = LAUNCH_HEROES): DesignAnswer | null {
+export function parseDesignAnswer(content: string, heroes: readonly LaunchHeroId[] = LAUNCH_HEROES): DesignAnswer | null {
   const parsed = answerSchema.safeParse(firstJsonObject(content))
   if (!parsed.success) return null
   const look = parsed.data.look.trim()
@@ -259,7 +263,7 @@ export function parseDesignAnswer(content: string, heroes: readonly LaunchHero[]
   return {
     look: storeLook,
     fontPair: isLaunchFontPair(parsed.data.fontPair) ? parsed.data.fontPair : null,
-    hero: isLaunchHero(hero) && heroes.includes(hero) ? hero : null,
+    hero: isLaunchHeroId(hero) && heroes.includes(hero) ? hero : null,
     reason: reason ? reason.slice(0, MAX_REASON) : RULE_REASONS[storeLook],
     copy: parsed.data.copy ?? null,
   }

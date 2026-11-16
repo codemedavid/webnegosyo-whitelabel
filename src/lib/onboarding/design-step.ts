@@ -26,7 +26,10 @@ import {
   type MenuShape,
 } from './design-pick'
 import { cleanLaunchCopy, fallbackLaunchCopy, type LaunchCopy } from './launch-copy'
-import { availableLaunchHeroes, buildLaunchHero, launchHeroHeader, type LaunchHero, type LaunchHeroInput } from './launch-heroes'
+import { availableLaunchHeroes, buildLaunchHero, isLaunchHero, launchHeroHeader, type LaunchHeroId, type LaunchHeroInput } from './launch-heroes'
+import { availableKitHeroes, buildKitHero, kitHeroHeader, pickKitHero, type KitHeroInput } from './launch-kit-heroes'
+import { MOODS } from '@/lib/brand-kit/catalog'
+import type { BrandKit } from '@/lib/brand-kit/kit'
 import { buildPaymentMethods } from './plan'
 import { toStoreLook, type LaunchFontPair, type StoreLook } from './store-type'
 
@@ -48,7 +51,7 @@ export type DesignSource = 'owner' | 'ai' | 'rules'
 export interface DesignChoice {
   look: StoreLook
   fontPair: LaunchFontPair | null
-  hero: LaunchHero
+  hero: LaunchHeroId
   /** The hero's words: the AI's where they passed the checks, else store-type copy. */
   copy: LaunchCopy
   reason: string
@@ -62,6 +65,8 @@ export interface StoreFacts {
   favorites: Array<{ name: string; price: number }>
   /** The storefront button color the branding step saved. */
   buttonColor: string
+  /** The store's logo (for the logo heroes). */
+  logoUrl?: string | null
 }
 
 export type DesignModel = (messages: ChatMessage[]) => Promise<string>
@@ -86,7 +91,7 @@ export async function readStoreFacts(admin: AdminClient, tenantId: string): Prom
   const [categories, items, tenant] = await Promise.all([
     admin.from('categories').select('id, name').eq('tenant_id', tenantId).order('order', { ascending: true }).limit(MAX_MENU_ROWS),
     admin.from('menu_items').select('name, price, category_id, is_featured').eq('tenant_id', tenantId).limit(MAX_MENU_ROWS),
-    admin.from('tenants').select('button_primary_color').eq('id', tenantId).limit(1),
+    admin.from('tenants').select('button_primary_color, logo_url').eq('id', tenantId).limit(1),
   ])
   if (categories.error) throw new Error(`Categories could not be read: ${categories.error.message}`)
   if (items.error) throw new Error(`Menu items could not be read: ${items.error.message}`)
@@ -109,9 +114,9 @@ export async function readStoreFacts(admin: AdminClient, tenantId: string): Prom
     .filter((item) => item.is_featured && Number(item.price) > 0)
     .slice(0, MAX_FAVORITES)
     .map((item) => ({ name: item.name, price: Number(item.price) }))
-  const buttonColor = (tenant.data?.[0] as { button_primary_color?: string | null } | undefined)?.button_primary_color
+  const store = tenant.data?.[0] as { button_primary_color?: string | null; logo_url?: string | null } | undefined
 
-  return { shape: summarizeMenuShape(rows), favorites, buttonColor: buttonColor || FALLBACK_BUTTON_COLOR }
+  return { shape: summarizeMenuShape(rows), favorites, buttonColor: store?.button_primary_color || FALLBACK_BUTTON_COLOR, logoUrl: store?.logo_url || null }
 }
 
 /** True for black, white and grey: such a brand gets its color from the hero. */
@@ -123,8 +128,9 @@ export function isNeutralColor(hex: string): boolean {
   return (Math.max(...channels) - Math.min(...channels)) / 255 < NEUTRAL_CHROMA
 }
 
-export function launchHeroInput(answers: OnboardingAnswers, facts: StoreFacts): LaunchHeroInput {
+export function launchHeroInput(answers: OnboardingAnswers, facts: StoreFacts, ownPhotoUrl?: string | null): LaunchHeroInput {
   return {
+    ...(ownPhotoUrl ? { ownPhotoUrl } : {}),
     storeName: answers.storeName,
     storeType: answers.storeType,
     orderTypes: answers.orderTypes,
@@ -138,7 +144,7 @@ export function launchHeroInput(answers: OnboardingAnswers, facts: StoreFacts): 
 
 interface ModelPick {
   look: StoreLook
-  hero: LaunchHero | null
+  hero: LaunchHeroId | null
   fontPair: LaunchFontPair | null
   reason: string
   copy: unknown
@@ -147,9 +153,10 @@ interface ModelPick {
 async function askModel(
   answers: OnboardingAnswers,
   facts: StoreFacts,
-  heroes: readonly LaunchHero[],
+  heroes: readonly LaunchHeroId[],
   fixedLook: StoreLook | null,
   model: DesignModel,
+  kit: BrandKit | null,
 ): Promise<ModelPick | null> {
   try {
     const content = await model(buildDesignPrompt({
@@ -159,8 +166,9 @@ async function askModel(
       orderTypes: answers.orderTypes,
       shape: facts.shape,
       heroes,
-      isNeutralBrand: isNeutralColor(facts.buttonColor),
+      isNeutralBrand: kit ? kit.isMonochrome : isNeutralColor(facts.buttonColor),
       fixedLook,
+      brand: kit ? { mood: kit.mood, words: MOODS[kit.mood].words, lettering: kit.typeStyle, colors: kit.swatches.length } : null,
     }))
     const answer = parseDesignAnswer(content, heroes)
     if (!answer) {
@@ -182,19 +190,25 @@ export async function chooseLaunchDesign(
   answers: OnboardingAnswers,
   facts: StoreFacts,
   model: DesignModel = defaultModel,
+  kit: BrandKit | null = null,
 ): Promise<DesignChoice> {
   const input = launchHeroInput(answers, facts)
-  const heroes = availableLaunchHeroes(input)
+  const kitInput = kit ? kitHeroInput(answers, facts, kit) : null
+  const heroes: LaunchHeroId[] = kitInput ? availableKitHeroes(kitInput) : availableLaunchHeroes(input)
   const ownerLook = toStoreLook(answers.look)
   const fallbackCopy = fallbackLaunchCopy({ storeName: answers.storeName, storeType: answers.storeType, tagline: answers.tagline })
-  const fromModel = facts.shape.itemCount > 0 ? await askModel(answers, facts, heroes, ownerLook, model) : null
+  const fromModel = facts.shape.itemCount > 0 ? await askModel(answers, facts, heroes, ownerLook, model, kit) : null
 
   const look = ownerLook ?? fromModel?.look ?? pickLookByRules(answers.storeType, facts.shape)
   const { copy, usedAi } = cleanLaunchCopy(fromModel?.copy, fallbackCopy)
   // The press quote needs a line of its own: the store name quoted and signed by itself reads oddly.
   const usable = usedAi ? heroes : heroes.filter((candidate) => candidate !== 'press-quote')
   const modelHero = fromModel?.hero && usable.includes(fromModel.hero) ? fromModel.hero : null
-  const hero = modelHero ?? pickHeroByRules({ look, storeType: answers.storeType, available: usable, isNeutralBrand: isNeutralColor(facts.buttonColor) })
+  const isNeutralBrand = kit ? kit.isMonochrome : isNeutralColor(facts.buttonColor)
+  const galleryUsable = usable.filter(isLaunchHero)
+  const ruleHero = (kit ? pickKitHero(kit, usable) : null)
+    ?? pickHeroByRules({ look, storeType: answers.storeType, available: galleryUsable, isNeutralBrand })
+  const hero = modelHero ?? ruleHero
   if (ownerLook) return { look, fontPair: null, hero, copy, reason: OWNER_PICK_REASON, source: 'owner' }
   if (fromModel) return { look, fontPair: fromModel.fontPair, hero, copy, reason: fromModel.reason, source: 'ai' }
   return { look, fontPair: null, hero, copy, reason: RULE_REASONS[look], source: 'rules' }
@@ -205,11 +219,20 @@ export async function chooseLaunchDesign(
  * `hero_preset = 'custom'`, hero on. A hero with its own top band also paints
  * the storefront header to match, in the same write.
  */
-export async function applyLaunchHero(admin: AdminClient, tenantId: string, hero: LaunchHero, input: LaunchHeroInput, copy: LaunchCopy): Promise<void> {
-  const parsed = heroDesignV5Schema.safeParse(buildLaunchHero(hero, input, copy))
+export async function applyLaunchHero(admin: AdminClient, tenantId: string, hero: LaunchHeroId, input: LaunchHeroInput | KitHeroInput, copy: LaunchCopy): Promise<void> {
+  const kitInput = 'kit' in input ? input : null
+  const built = kitInput ? buildKitHero(hero, kitInput, copy) : isLaunchHero(hero) ? buildLaunchHero(hero, input, copy) : null
+  if (!built) throw new Error(`Launch hero "${hero}" needs a brand kit`)
+  const parsed = heroDesignV5Schema.safeParse(built)
   if (!parsed.success) throw new Error(`Launch hero "${hero}" failed the design check: ${parsed.error.issues[0]?.message ?? 'invalid'}`)
-  const patch = { hero_design: JSON.stringify(parsed.data), hero_preset: 'custom', hero_section_enabled: true, ...launchHeroHeader(hero) }
+  const header = kitInput ? kitHeroHeader(hero, kitInput) : isLaunchHero(hero) ? launchHeroHeader(hero) : {}
+  const patch = { hero_design: JSON.stringify(parsed.data), hero_preset: 'custom', hero_section_enabled: true, ...header }
   const { data, error } = await admin.from('tenants').update(patch as never).eq('id', tenantId).select('id')
   if (error) throw new Error(`Hero could not be saved: ${error.message}`)
   if (!data || data.length !== 1) throw new Error('Hero could not be saved: store not found')
+}
+
+/** The hero input for a store with a kit: the gallery input plus the kit and logo. */
+export function kitHeroInput(answers: OnboardingAnswers, facts: StoreFacts, kit: BrandKit, ownPhotoUrl?: string | null): KitHeroInput {
+  return { ...launchHeroInput(answers, facts, ownPhotoUrl), kit, logoUrl: facts.logoUrl ?? null }
 }

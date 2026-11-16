@@ -53,7 +53,6 @@ const KICKER: NodeStyle = { fontSize: 13, fontWeight: 700, letterSpacing: 3, tex
 function logoPlate(input: LogoHeroInput, size: number, mobileSize: number) {
   return image(input.logoUrl, `${input.storeName} logo`, {
     maxWidth: size,
-    width: size,
     aspectRatio: '1/1',
     objectFit: 'contain',
     radius: Math.max(16, Math.round(size / 5)),
@@ -61,7 +60,7 @@ function logoPlate(input: LogoHeroInput, size: number, mobileSize: number) {
     background: { type: 'color', color: '#ffffff' },
     shadow: 'lg',
     align: 'center',
-  }, { maxWidth: mobileSize, width: mobileSize })
+  }, { maxWidth: mobileSize })
 }
 
 export function buildLogoStage(input: LogoHeroInput): HeroDesignV5 {
@@ -137,7 +136,7 @@ export function buildBrandSplit(input: LogoHeroInput & { favorites: TemplateCopy
           verticalAlign: 'center',
           textAlign: 'center',
           padding: box(40, 28),
-          radius: Math.max(input.radius * 2, 20),
+          radius: Math.min(Math.max(input.radius * 2, 20), 40),
           color: palette.bandInk,
           background: { type: 'color', color: palette.band },
         },

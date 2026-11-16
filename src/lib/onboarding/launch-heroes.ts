@@ -47,6 +47,23 @@ export function isLaunchHero(value: unknown): value is LaunchHero {
   return typeof value === 'string' && (LAUNCH_HEROES as readonly string[]).includes(value)
 }
 
+/**
+ * Heroes built around the store's own logo and brand kit (brand-theme/
+ * logo-heroes.ts), not gallery templates. Offered only when the store has a
+ * logo and a kit (`launch-kit-heroes.ts`).
+ */
+export const LOGO_HEROES = ['logo-stage', 'brand-split'] as const
+export type LogoHero = (typeof LOGO_HEROES)[number]
+export type LaunchHeroId = LaunchHero | LogoHero
+
+export function isLogoHero(value: unknown): value is LogoHero {
+  return typeof value === 'string' && (LOGO_HEROES as readonly string[]).includes(value)
+}
+
+export function isLaunchHeroId(value: unknown): value is LaunchHeroId {
+  return isLaunchHero(value) || isLogoHero(value)
+}
+
 export interface LaunchHeroInput {
   storeName: string
   storeType: StoreType
@@ -60,6 +77,8 @@ export interface LaunchHeroInput {
   menuCategories: readonly string[]
   /** The storefront's button color (`button_primary_color`). */
   buttonColor: string
+  /** The owner's own photo of the place or a dish (brand step); leads the photo slots when set. */
+  ownPhotoUrl?: string | null
 }
 
 const MIN_FAVORITES = 2
@@ -297,7 +316,9 @@ export function availableLaunchHeroes(input: LaunchHeroInput): LaunchHero[] {
 /** The template filled for this store, with the store's button color pinned so its labels stay readable. */
 export function buildLaunchHero(hero: LaunchHero, input: LaunchHeroInput, copy: LaunchCopy): HeroDesignV5 {
   const spec = LAUNCH_HERO_SPECS[hero]
-  const base = baseCopy({ input, copy }, pickLaunchPhotos(input.storeType, input.menuCategories, spec.photos))
+  const stock = pickLaunchPhotos(input.storeType, input.menuCategories, spec.photos)
+  const own = input.ownPhotoUrl && /^https:\/\//.test(input.ownPhotoUrl) ? { url: input.ownPhotoUrl, alt: `${storeName(input)}` } : null
+  const base = baseCopy({ input, copy }, own && stock.length > 0 ? [own, ...stock.slice(1)] : stock)
   const design = spec.build(spec.fill({ input, copy, base }))
   return { ...design, theme: { ...design.theme, colors: { ...design.theme.colors, primary: input.buttonColor } } }
 }

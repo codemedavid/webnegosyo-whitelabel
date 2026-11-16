@@ -21,8 +21,12 @@ import { invalidateBundlesCache } from '@/lib/bundles-service'
 import { invalidateCheckoutUpsellCache } from '@/lib/menu-engineering-service'
 import { invalidateComplementaryPairsCache } from '@/lib/complementary-pairs-service'
 import { extractBrandColorFromImage } from './logo-color'
-import { STORE_LOOKS, buildLaunchBranding, buildLaunchDesign, toStoreLook } from './store-type'
-import { applyLaunchHero, chooseLaunchDesign, launchHeroInput, readStoreFacts } from './design-step'
+import { STORE_LOOKS, buildKitLaunchBranding, buildLaunchBranding, buildLaunchDesign, toStoreLook } from './store-type'
+import { applyLaunchHero, chooseLaunchDesign, kitHeroInput, launchHeroInput, readStoreFacts } from './design-step'
+import { onboardingKit } from './brand-kit'
+import { applyLaunchPages } from './launch-pages'
+import { MOODS } from '@/lib/brand-kit/catalog'
+import { kitColors, type BrandKit } from '@/lib/brand-kit/kit'
 import { applyLaunchBoost } from './boost-autopilot'
 import { launchStarterLoyalty } from './launch-loyalty'
 import { draftLaunchCampaigns } from './launch-campaigns'
@@ -82,7 +86,42 @@ interface StepOutcome {
 
 // ---------------------------------------------------------------- steps
 
+/** The kit the owner last saw in the wizard; null without a logo read (the store then launches as before kits). */
+function buildKit(build: BuildContext): BrandKit | null {
+  return onboardingKit({
+    storeType: build.answers.storeType,
+    record: build.assets.brandKit,
+    logoUrl: build.assets.logoUrl,
+    vibeUrl: build.assets.vibeUrl,
+    brandColor: build.answers.brandColor,
+    overrides: build.answers.brandKit,
+  })
+}
+
+function kitSummary(kit: BrandKit, pagesFamily: string | null = null): NonNullable<LaunchBuildSummary['brandKit']> {
+  return { mood: kit.mood, words: [...MOODS[kit.mood].words], colors: kitColors(kit).slice(0, 5), fontPair: kit.fontPair, mode: kit.mode, pagesFamily }
+}
+
+async function kitBrandingStep(build: BuildContext, kit: BrandKit): Promise<StepOutcome> {
+  const patch = buildKitLaunchBranding({
+    storeType: build.answers.storeType,
+    storeName: build.answers.storeName,
+    hasItemPhotos: false,
+    tagline: build.answers.tagline || null,
+    look: toStoreLook(build.answers.look),
+  }, kit)
+  const result = await saveBrandingWithClient(build.admin, build.tenantId, patch)
+  if (!result.success) throw new Error(result.error ?? 'Branding could not be saved')
+  return {
+    status: 'done',
+    detail: kit.sources.roles === 'owner' ? 'Your colors and fonts are on every page' : 'Colors and fonts taken from your logo',
+    summary: { brandColor: kit.roles.primary, brandKit: kitSummary(kit) },
+  }
+}
+
 async function brandingStep(build: BuildContext): Promise<StepOutcome> {
+  const kit = buildKit(build)
+  if (kit) return kitBrandingStep(build, kit)
   const logoUrl = build.assets.logoUrl
   // The owner already saw (and maybe changed) this color in the wizard's live preview.
   const chosenColor = pickLaunchBrandColor(build.answers.brandColor, build.assets.logoColor)
@@ -218,13 +257,25 @@ async function menuStep(build: BuildContext): Promise<StepOutcome> {
  * Cosmetic: the branding step already saved a working look, so a failure here
  * keeps that look and never fails the build (a failed build skips go-live).
  */
+/** Thank-you + tracking in the kit's Page Designer family; a failure keeps the standard pages. */
+async function launchPagesFor(build: BuildContext, kit: BrandKit): Promise<string | null> {
+  return applyLaunchPages(build.admin, build.tenantId, kit.mood).catch((error: unknown) => {
+    console.error('[onboarding] launch pages not designed', { tenantId: build.tenantId, message: error instanceof Error ? error.message : String(error) })
+    return null
+  })
+}
+
 async function designStep(build: BuildContext): Promise<StepOutcome> {
   try {
+    const kit = buildKit(build)
     const facts = await readStoreFacts(build.admin, build.tenantId)
-    const choice = await chooseLaunchDesign(build.answers, facts)
-    const result = await saveBrandingWithClient(build.admin, build.tenantId, buildLaunchDesign(build.answers.storeType, choice))
+    const choice = await chooseLaunchDesign(build.answers, facts, undefined, kit)
+    const result = await saveBrandingWithClient(build.admin, build.tenantId, buildLaunchDesign(build.answers.storeType, choice, kit))
     if (!result.success) throw new Error(result.error ?? 'Design could not be saved')
-    const isHeroSaved = await applyLaunchHero(build.admin, build.tenantId, choice.hero, launchHeroInput(build.answers, facts), choice.copy).then(
+    const ownPhoto = build.assets.vibeUrl ?? null
+    const heroInput = kit ? kitHeroInput(build.answers, facts, kit, ownPhoto) : launchHeroInput(build.answers, facts, ownPhoto)
+    const pagesFamily = kit ? await launchPagesFor(build, kit) : null
+    const isHeroSaved = await applyLaunchHero(build.admin, build.tenantId, choice.hero, heroInput, choice.copy).then(
       () => true,
       (error: unknown) => {
         console.error('[onboarding] launch hero not saved', { tenantId: build.tenantId, message: error instanceof Error ? error.message : String(error) })
@@ -236,6 +287,7 @@ async function designStep(build: BuildContext): Promise<StepOutcome> {
       detail: `${STORE_LOOKS[choice.look].label} layout`,
       summary: {
         design: { look: choice.look, ...(isHeroSaved ? { hero: choice.hero } : {}), reason: choice.reason, source: choice.source },
+        ...(kit ? { brandKit: kitSummary(kit, pagesFamily) } : {}),
         ...(isHeroSaved ? {} : { warnings: ['Your hero banner could not be set up. Add one in Hero Builder.'] }),
       },
     }

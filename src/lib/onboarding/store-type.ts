@@ -12,6 +12,8 @@
  */
 
 import { generatePaletteFromColor } from '@/lib/branding-registry'
+import type { BrandKit } from '@/lib/brand-kit/kit'
+import { themeFromKit } from '@/lib/brand-theme/theme'
 import type { BrandingPatchInput } from '@/lib/branding-service'
 import type { CardTemplate } from '@/lib/card-templates'
 import type { PageLayout } from '@/lib/page-layouts'
@@ -304,12 +306,27 @@ function launchFlashScreen(storeName: string, line: string, button: { color: str
  * Only the layout part of the launch branding, for the build's design step:
  * colors, hero copy and the flash screen were already set and stay as they are.
  */
-export function buildLaunchDesign(storeType: StoreType, design: LaunchDesign): BrandingPatchInput {
+export function buildLaunchDesign(storeType: StoreType, design: LaunchDesign, kit?: BrandKit | null): BrandingPatchInput {
   const look = STORE_LOOKS[design.look]
+  const designFont = design.fontPair && isLaunchFontPair(design.fontPair) ? design.fontPair : null
+  // A kit's lettering (read from the logo, or the owner's pick) beats the menu-based pick.
+  const kitFont = kit && kit.sources.fontPair !== 'rules' ? kit.fontPair : null
   return {
     card_template: look.card,
     page_layout: look.layout,
     hero_preset: look.hero,
-    font_pair: design.fontPair && isLaunchFontPair(design.fontPair) ? design.fontPair : STORE_TYPES[storeType].fontPair,
+    font_pair: kitFont ?? designFont ?? (kit ? kit.fontPair : STORE_TYPES[storeType].fontPair),
   }
+}
+
+/**
+ * The launch branding of a store WITH a brand kit: the layout, hero words and
+ * flash screen as `buildLaunchBranding` chooses them, and every colour, font
+ * and knob from the kit (`themeFromKit`: menu, header, cards, cart, checkout,
+ * order status, loyalty card). Without a kit the store keeps the pre-kit
+ * output (`buildLaunchBranding`, pinned by launch-golden.test.ts).
+ */
+export function buildKitLaunchBranding(input: Omit<LaunchBrandingInput, 'brandColor'>, kit: BrandKit): BrandingPatchInput {
+  const base = buildLaunchBranding({ ...input, brandColor: kit.roles.primary })
+  return { ...base, ...themeFromKit(kit) } as BrandingPatchInput
 }

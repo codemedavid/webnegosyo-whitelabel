@@ -6,7 +6,7 @@
 import type { BoostIdeaKind } from '@/lib/boost/ideas'
 import type { DesignSource } from './design-step'
 import type { StoreLook } from './store-type'
-import type { LaunchHero } from './launch-heroes'
+import type { LaunchHeroId } from './launch-heroes'
 
 export interface LaunchBuildSummary {
   brandColor: string | null
@@ -20,7 +20,9 @@ export interface LaunchBuildSummary {
   /** Ready-made texts saved as drafts; absent on builds from before campaigns. */
   campaigns?: { drafted: number } | null
   /** The launch look, hero and why; absent on builds from before the design step. */
-  design?: { look: StoreLook; hero?: LaunchHero; reason: string; source: DesignSource } | null
+  design?: { look: StoreLook; hero?: LaunchHeroId; reason: string; source: DesignSource } | null
+  /** The brand kit the store was painted from; absent on builds without a logo (or from before kits). */
+  brandKit?: { mood: string; words: string[]; colors: string[]; fontPair: string; mode: 'light' | 'dark'; pagesFamily?: string | null } | null
   /** Things the owner should look at, in plain words. */
   warnings: string[]
 }

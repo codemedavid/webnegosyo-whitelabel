@@ -7,6 +7,7 @@
 
 import { z } from 'zod'
 import { STORE_TYPES, toStoreLook, type StoreLook, type StoreType } from './store-type'
+import { brandKitOverridesSchema } from '@/lib/brand-kit/kit'
 import { CHANNEL_IDS, DAILY_ORDER_IDS, GOAL_IDS, TYPICAL_ORDER_IDS, orderGoals, type ChannelId } from './goals'
 
 export const ONBOARDING_ORDER_TYPES = ['dine_in', 'pickup', 'delivery'] as const
@@ -61,6 +62,8 @@ export const onboardingAnswersSchema = z
       .transform((value) => value.toLowerCase())
       .nullable()
       .optional(),
+    /** The owner's taps on the brand kit card (mood, fonts, light/dark, colour jobs). Absent = follow the logo. */
+    brandKit: brandKitOverridesSchema.nullable().optional(),
     /** The look picked in the wizard; absent = the build's AI picks. A look an older wizard saved maps to its successor. */
     look: z
       .string()
