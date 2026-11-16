@@ -149,6 +149,8 @@ export function trackingStyleFromKit(kit: BrandKit, colors: ThemeColors = themeC
     corners: TRACKING_CORNERS[kit.roundness],
     stamp_shape: STAMP_SHAPES[kit.roundness],
     band_style: kit.roles.secondary ? 'gradient' : 'solid',
+    // Set, never inherited: a restyled store may have saved 'soft' / 'outline', which put hero_text on a pale tint.
+    hero_style: kit.roles.secondary ? 'gradient' : 'solid',
   }
 }
 
