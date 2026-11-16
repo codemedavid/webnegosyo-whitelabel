@@ -11,10 +11,16 @@ export interface ChatMessage {
   content: string
 }
 
+/** A user turn with pictures (vision models): text and `data:`/https image URLs. */
+export interface VisionChatMessage {
+  role: 'user'
+  content: ReadonlyArray<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>
+}
+
 export interface OpenRouterChatRequest {
   model: string
   fallbackModel?: string
-  messages: readonly ChatMessage[]
+  messages: readonly (ChatMessage | VisionChatMessage)[]
   maxTokens: number
   temperature?: number
   timeoutMs: number

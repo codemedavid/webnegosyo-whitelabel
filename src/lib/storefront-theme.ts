@@ -16,6 +16,11 @@ export type FontPair =
   | 'bold display'
   | 'modern sans'
   | 'warm editorial'
+  // Added 2026-11-16 for the brand kit (a logo's lettering picks one).
+  | 'clean geometric'
+  | 'retro slab'
+  | 'friendly rounded'
+  | 'hand lettered'
 
 export type CardRoundness = 'theme' | 'sharp' | 'soft' | 'round'
 
@@ -106,6 +111,26 @@ export const FONT_PAIRS: Record<Exclude<FontPair, 'theme'>, FontPairDefinition> 
     headingWeight: 500,
     body: "'Karla', sans-serif",
   },
+  'clean geometric': {
+    heading: "'Poppins', sans-serif",
+    headingWeight: 700,
+    body: "'Poppins', sans-serif",
+  },
+  'retro slab': {
+    heading: "'Alfa Slab One', serif",
+    headingWeight: 400,
+    body: "'Archivo', sans-serif",
+  },
+  'friendly rounded': {
+    heading: "'Nunito', sans-serif",
+    headingWeight: 800,
+    body: "'Nunito', sans-serif",
+  },
+  'hand lettered': {
+    heading: "'Caveat', cursive",
+    headingWeight: 700,
+    body: "'Karla', sans-serif",
+  },
 }
 
 /**
@@ -121,6 +146,10 @@ export const STOREFRONT_GOOGLE_FONTS: Record<string, number[]> = {
   Anton: [400],
   Lora: [400, 500, 600, 700],
   Karla: [400, 500, 700],
+  Poppins: [400, 500, 600, 700],
+  'Alfa Slab One': [400],
+  Nunito: [400, 600, 700, 800],
+  Caveat: [600, 700],
 }
 
 /**

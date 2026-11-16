@@ -5,6 +5,7 @@ import { trackingStyleSchema } from '@/lib/tracking-style/keys'
 import { paymentStepStyleSchema } from '@/lib/payment-step/style'
 import { CARD_ADD_BUTTONS, CARD_DENSITIES, CARD_DESCRIPTIONS, CARD_IMAGE_FITS, CARD_IMAGE_RATIOS, CARD_TEXT_ALIGNS } from '@/lib/card-style'
 import { HEADER_CART_STYLES } from '@/lib/header-templates'
+import { FONT_PAIR_OPTIONS, type FontPair } from '@/lib/storefront-theme'
 import { z } from 'zod'
 import type { PromotionBanner } from '@/types/database'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -26,7 +27,7 @@ const brandingFieldsSchema = z.object({
     // persists as '' — never null — which the `...parsed` spread below preserves.
     logo_url: httpUrlField(1000).optional(),
     // Storefront theme knobs (design-system presets)
-    font_pair: z.enum(['theme', 'elegant serif', 'bold display', 'modern sans', 'warm editorial']).optional(),
+    font_pair: z.enum(FONT_PAIR_OPTIONS as [FontPair, ...FontPair[]]).optional(),
     card_roundness: z.enum(['theme', 'sharp', 'soft', 'round']).optional(),
     brand_color: cssColorString().optional().or(z.literal('')),
     storefront_palette: z.enum(['theme', 'warm editorial', 'fine dining', 'cafe soft', 'bold diner', 'fresh green']).optional(),

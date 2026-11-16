@@ -150,7 +150,7 @@ export const BRANDING_SURFACES: BrandingSurface[] = [
       {
         title: 'Theme',
         fields: [
-          select('font_pair', 'Font pairing', ['theme', 'bold display', 'elegant serif', 'warm editorial', 'modern sans'], 'theme'),
+          select('font_pair', 'Font pairing', ['theme', 'bold display', 'elegant serif', 'warm editorial', 'modern sans', 'clean geometric', 'retro slab', 'friendly rounded', 'hand lettered'], 'theme'),
           select('card_roundness', 'Corner style', ['theme', 'sharp', 'soft', 'round'], 'theme'),
           select('storefront_palette', 'Coordinated palette', ['theme', 'warm editorial', 'fine dining', 'cafe soft', 'bold diner', 'fresh green'], 'theme'),
         ],

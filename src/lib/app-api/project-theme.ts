@@ -33,6 +33,10 @@ const FONT_FOR_PAIR: Record<string, AppFontKey> = {
   'warm editorial': 'fraunces',
   'bold display': 'poppins',
   'modern sans': 'inter',
+  'clean geometric': 'poppins',
+  'retro slab': 'poppins',
+  'friendly rounded': 'nunito',
+  'hand lettered': 'fraunces',
 }
 
 const CORNERS: Record<string, AppCornerStyle> = { sharp: 'sharp', soft: 'soft', round: 'round' }
