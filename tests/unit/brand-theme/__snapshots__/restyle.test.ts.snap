@@ -1,0 +1,9 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`studioValuesFromKit names what the Studio cannot show (the list is pinned so a new theme key gets a field or a decision) 1`] = `
+[
+  "brand_color",
+  "cart_badge_background_color",
+  "cart_badge_text_color",
+]
+`;

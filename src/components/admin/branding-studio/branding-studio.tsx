@@ -85,6 +85,7 @@ import { ChangesMenu, HistoryButtons, RestoreBanner } from './changes-menu'
 import { useStudioDrafts } from './use-studio-drafts'
 import { PreviewFrame } from './preview-frame'
 import { CategoryLayoutPanel } from './category-layout-panel'
+import { RestyleFromLogo } from './restyle-from-logo'
 import type { GalleryContext } from './template-gallery'
 import type { Category, MenuItem, Tenant } from '@/types/database'
 
@@ -608,6 +609,7 @@ export function BrandingStudio({ tenant, tenantSlug, sampleItemId, productSettin
             {/* Palette presets — global surface only */}
             {surface.id === 'global' && !selectedComponent && !settingQuery.trim() && (
               <div className="border-b border-[#E5E0D6] px-[18px] pb-4 pt-3.5">
+                <RestyleFromLogo tenantId={tenant.id} hasLogo={Boolean(savedTenant.logo_url || draft.logo_url)} onApply={applyValues} />
                 <div className="mb-2.5 text-[11px] font-extrabold uppercase tracking-widest text-[#8B857B]">
                   Palette presets
                 </div>
