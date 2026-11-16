@@ -144,6 +144,43 @@ function findBackdrop(pixels: Uint8Array, channels: number, width: number, heigh
   return { kind: color.l >= 0.6 ? 'light' : 'dark', cluster: top }
 }
 
+/** How close (OKLab) a colour must sit to the line between two others to count as their blend. */
+const BLEND_DISTANCE = 0.03
+const WHITE_LAB: Oklab = { l: 1, a: 0, b: 0 }
+/** A blend is an edge only while it is much smaller than the colour it fades from. */
+const BLEND_MAX_RATIO = 0.35
+const BLEND_MAX_SHARE = 0.15
+
+function distanceToSegment(point: Oklab, from: Oklab, to: Oklab): { distance: number; t: number } {
+  const d = { l: to.l - from.l, a: to.a - from.a, b: to.b - from.b }
+  const length = d.l * d.l + d.a * d.a + d.b * d.b
+  if (length === 0) return { distance: deltaE(point, from), t: 0 }
+  const t = Math.max(0, Math.min(1, ((point.l - from.l) * d.l + (point.a - from.a) * d.a + (point.b - from.b) * d.b) / length))
+  return { distance: deltaE(point, { l: from.l + d.l * t, a: from.a + d.a * t, b: from.b + d.b * t }), t }
+}
+
+/**
+ * Drop the anti-aliased edges: the pinks between a red mark and white paper,
+ * the greys between two inks. A small cluster that sits on the line between
+ * a much bigger colour and another colour (or the backdrop) is a blend of
+ * them, not a brand colour.
+ */
+function withoutBlends(clusters: Cluster[], total: number, backdrop: Oklab | null): Cluster[] {
+  const sorted = [...clusters].sort((a, b) => b.count - a.count)
+  const ends = (index: number) => [...sorted.slice(0, index).map((cluster) => cluster.lab), ...(backdrop ? [backdrop] : [])]
+  return sorted.filter((cluster, index) => {
+    if (cluster.count / total >= BLEND_MAX_SHARE) return true
+    return !sorted.slice(0, index).some((source) => {
+      if (cluster.count > source.count * BLEND_MAX_RATIO) return false
+      return ends(index).some((end) => {
+        if (end === source.lab) return false
+        const { distance, t } = distanceToSegment(cluster.lab, source.lab, end)
+        return t > 0.08 && t < 0.92 && distance < BLEND_DISTANCE
+      })
+    })
+  })
+}
+
 function toSwatch(cluster: Cluster, total: number, isBackground = false): Swatch {
   const hex = averageHex(cluster)
   const { l, c, h } = hexToOklch(hex)
@@ -181,7 +218,8 @@ export function extractSwatches(pixels: Uint8Array, channels: number, width: num
   }
   if (visible === 0) return { ...empty, backdrop: backdrop.kind, backdropHex: backdrop.cluster ? averageHex(backdrop.cluster) : null }
 
-  const logoSwatches = mergeBuckets(buckets)
+  // Paper and transparent edges blend into white; a coloured backdrop blends into itself.
+  const logoSwatches = withoutBlends(mergeBuckets(buckets), visible, backdropLab ?? WHITE_LAB)
     .map((cluster) => toSwatch(cluster, visible))
     .filter((swatch) => swatch.share >= MIN_SHARE)
   const all = backdropPixels ? [...logoSwatches, toSwatch(backdropPixels, visible, true)] : logoSwatches

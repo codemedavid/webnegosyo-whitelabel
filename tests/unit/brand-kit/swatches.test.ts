@@ -87,3 +87,24 @@ describe('extractSwatches', () => {
     expect(extractSwatches(image(8, 8, () => CLEAR), 4, 8, 8).swatches).toEqual([])
   })
 })
+
+describe('anti-aliased edges', () => {
+  it('a soft edge between a red mark and white paper is not a brand colour', () => {
+    // Red disc, a 2px ring of red-white blends around it, a small gold dot, on white.
+    const blend = (t: number): Rgba => [Math.round(200 + 55 * t), Math.round(30 + 225 * t), Math.round(40 + 215 * t), 255]
+    const pixels = image(64, 64, (x, y) => {
+      const d = Math.hypot(x - 32, y - 32)
+      if (x > 54 && y > 54) return GOLD
+      if (d <= 18) return RED
+      if (d <= 19) return blend(0.35)
+      if (d <= 20) return blend(0.65)
+      return WHITE
+    })
+    const { swatches } = extractSwatches(pixels, 4, 64, 64)
+    const hexes = swatches.map((swatch) => swatch.hex)
+    expect(swatches[0] && deltaEHex(swatches[0].hex, '#c81e28')).toBeLessThan(0.03)
+    expect(hexes.some((hex) => deltaEHex(hex, '#e0b44c') < 0.03)).toBe(true)
+    // No pink between red and white survives.
+    expect(swatches.filter((swatch) => swatch.h < 40 || swatch.h > 340).length).toBe(1)
+  })
+})
