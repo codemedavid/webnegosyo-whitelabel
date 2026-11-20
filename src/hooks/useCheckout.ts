@@ -79,6 +79,7 @@ import {
 } from '@/lib/checkout/checkout-config'
 import { findSelectedPaymentMethod } from '@/lib/checkout/checkout-cta'
 import { buildCompletedOrderSnapshot, type CompletedOrderData } from '@/lib/checkout/completed-order'
+import { resolveHandoffOrderType } from '@/lib/checkout/placed-order-type'
 import { resolveMessengerHandoff, shouldSendOrderProactively, type MessengerHandoff } from '@/lib/checkout/messenger-handoff'
 import { buildOrderItemsPayload, toPresellPreflightLines, toStockPreflightLines } from '@/lib/checkout/order-items-payload'
 import { buildOrderMessage } from '@/lib/checkout/order-message'
@@ -216,6 +217,9 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
   const [trackingToken, setTrackingToken] = useState<string | null>(null)
   // Set once the countdown has opened Messenger, so this tab can move on to tracking.
   const [hasOpenedMessenger, setHasOpenedMessenger] = useState(false)
+  // The order type the order was placed with: clearCart() empties the cart's
+  // selection, and the Messenger handoff must still follow the placed order.
+  const [placedOrderTypeId, setPlacedOrderTypeId] = useState<string | null>(null)
 
   // Payment methods linked to the chosen order type. The selection is derived:
   // a choice the new order type does not offer is dropped (an order must never
@@ -496,10 +500,16 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
   // CTA reads "Complete Order" instead of "Send Order via Messenger".
   // A kiosk overrides both: it also gates the proactive send-order-public POST
   // in PHASE 4, which is already conditioned on `messengerEnabled`.
-  const messengerEnabled = isMessengerEnabledForOrderType(selectedOrderTypeData, { isKiosk })
+  const handoffOrderTypeData = resolveHandoffOrderType({
+    isCheckoutComplete: checkoutComplete,
+    placedOrderTypeId,
+    selectedOrderType: selectedOrderTypeData,
+    orderTypes,
+  })
+  const messengerEnabled = isMessengerEnabledForOrderType(handoffOrderTypeData, { isKiosk })
 
   // Auto-open Messenger only when BOTH the tenant switch and the order type allow it.
-  const messengerRedirectEnabled = isMessengerRedirectEnabledForOrderType(tenant, selectedOrderTypeData, { isKiosk })
+  const messengerRedirectEnabled = isMessengerRedirectEnabledForOrderType(tenant, handoffOrderTypeData, { isKiosk })
 
   // Takes the kiosk back to the menu three seconds after the order. No-ops
   // entirely when `isKiosk` is false, so the phone flow is unchanged.
@@ -1070,6 +1080,7 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
 
       // Set ref synchronously BEFORE clearCart to prevent race with cart-empty useEffect
       checkoutCompleteRef.current = true
+      setPlacedOrderTypeId(orderType)
       clearCart()
       // The table was for this order; the next scan names the next one.
       clearLinkedTable(window.localStorage, tenantSlug)
