@@ -51,7 +51,12 @@ const EMPTY_DRAFT: NewStaffDraft = {
 export interface AddStaffSheetProps {
   visible: boolean;
   onClose: () => void;
-  onCreate: (draft: NewStaffDraft) => void;
+  /**
+   * Resolves true once the account exists. The sheet clears its answers only
+   * then: a refused create (email taken, no seat, no signal) keeps every field
+   * and switch so the owner fixes one thing instead of typing it all again.
+   */
+  onCreate: (draft: NewStaffDraft) => Promise<boolean> | boolean;
   busy: boolean;
   outlets: readonly { id: string; name: string }[];
   /** Only the owner picks the branch; a branch admin fills their own. */
@@ -207,8 +212,10 @@ export function AddStaffSheet({
             isLoading={busy}
             disabled={busy || !isComplete}
             onPress={() => {
-              onCreate(draft);
-              setDraft(EMPTY_DRAFT);
+              const submitted = draft;
+              void Promise.resolve(onCreate(submitted)).then((created) => {
+                if (created) setDraft(EMPTY_DRAFT);
+              });
             }}
           />
         </View>

@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -8,7 +8,8 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { noteRecipeScreenLeft } from "../../../../lib/editor-return";
 import { useAuthStore } from "../../../../stores/auth-store";
 import { hasPermission } from "../../../../lib/staff-permissions";
 import {
@@ -66,6 +67,13 @@ export default function RecipeEditorScreen() {
     [productId, kind, option],
   );
   const tenantId = useAuthStore((s) => s.impersonatedTenantId ?? s.tenantId);
+  // The dish editor keeps its half-typed form only when it is shown right
+  // after this screen closes (lib/editor-return.ts).
+  useFocusEffect(
+    useCallback(() => () => {
+      if (productId) noteRecipeScreenLeft(productId);
+    }, [productId]),
+  );
   const role = useAuthStore((s) => s.role);
   const isOwner = useAuthStore((s) => s.isOwner);
   const permissions = useAuthStore((s) => s.permissions);

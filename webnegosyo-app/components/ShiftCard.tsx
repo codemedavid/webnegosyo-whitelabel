@@ -326,6 +326,21 @@ function ShiftCardContent({ orders, payments, pageLimit, ledgerReady, ledgerErro
     [floor.openShifts, floor.moves, floorLinks, sources, myShift],
   );
 
+  // "Count & close" on another person's drawer sends THIS tablet's figure with
+  // the count too (end-shift reads deviceExpectedFor): on a store whose orders
+  // are not on platform the server has no figure of its own, and a count with
+  // none can never close (expected_unavailable). The floor re-reads every
+  // minute, so the figure stays fresh while the manager counts (CASH-01).
+  useEffect(() => {
+    for (const row of floorRows) {
+      if (row.isMine) continue;
+      rememberDeviceExpected(
+        row.shift.id,
+        row.expectation.state === "ready" ? Math.round(row.expectation.value.reconciliation.expectedInDrawer * 100) : null,
+      );
+    }
+  }, [floorRows]);
+
   const board = useMemo(
     () => drawerBoard(floor.drawers, floor.openShifts.map((s) => ({ shiftId: s.id, drawerId: s.drawerId, staffUserId: s.staffUserId, staffName: s.staffName })), userId),
     [floor.drawers, floor.openShifts, userId],
@@ -691,8 +706,14 @@ function ShiftCardContent({ orders, payments, pageLimit, ledgerReady, ledgerErro
   );
   // "Taken by" is asked once the store can receive cash (the receivers read
   // works only where remittances are deployed); otherwise the plain pickup.
+  // The one person who can't take the cash is the cashier on THAT drawer (the
+  // server refuses them, record_cash_pickup), not whoever holds this phone: a
+  // manager collecting from Ana's drawer may take it themselves.
+  const moveCashierId =
+    (moveTarget ? (floor.openShifts.find((shift) => shift.id === moveTarget.shiftId) ?? (myShift?.id === moveTarget.shiftId ? myShift : null)) : null)
+      ?.staffUserId ?? userId;
   const pickupReceivers: PickupReceiver[] | undefined = receiversRead.data
-    ? toRemitReceivers(receiversRead.data, userId, nowMs).map((r) => ({ userId: r.userId, name: r.name, presence: r.presence ?? null }))
+    ? toRemitReceivers(receiversRead.data, moveCashierId, nowMs).map((r) => ({ userId: r.userId, name: r.name, presence: r.presence ?? null }))
     : undefined;
   const freeDrawers = board.filter((slot) => slot.state === "free").map((slot) => slot.drawer);
   const showFloor = canManage && !floor.needsBranch && (floor.drawers.length > 0 || floorRows.some((row) => !row.isMine));
@@ -746,7 +767,12 @@ function ShiftCardContent({ orders, payments, pageLimit, ledgerReady, ledgerErro
           freeDrawers={freeDrawers}
           nowMs={nowMs}
           onCollect={(row) => openMoveSheet(row.shift, row.expectation, ["collect"])}
-          onCount={(row) => openCountSheet(row.shift, row.expectation)}
+          // "Count & close" on someone else's drawer goes through close_shift,
+          // the same counted flow as the cashier's own End shift: the old direct
+          // close saved no count, filed no remittance, and is refused outright
+          // on blind-count stores (CASH-01). The sheet stays only for stores
+          // whose close functions are not deployed yet (startEndShift).
+          onCount={(row) => void startEndShift(row.shift, row.expectation)}
           onPayExpense={drawerExpenses.isReady ? openFloorExpense : undefined}
           onManage={() => router.push(CASH_SETUP_ROUTE)}
           onEndForThem={(row) => setForceTarget(row.shift)}

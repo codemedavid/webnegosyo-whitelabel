@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render } from "@testing-library/react-native";
+import { act, fireEvent, render } from "@testing-library/react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { AddStaffSheet } from "./AddStaffSheet";
@@ -93,4 +93,31 @@ it("offers the branch choice to the owner, and carries it into the draft", () =>
   fireEvent.press(screen.getByLabelText("Works at North Branch"));
   fireEvent.press(screen.getByLabelText("Create account"));
   expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ outletId: "north" }));
+});
+
+describe("when the account cannot be created (STAFF-01)", () => {
+  it("keeps every answer so the owner can fix one thing and try again", async () => {
+    const onCreate = jest.fn().mockResolvedValue(false);
+    const { screen } = setup({ onCreate });
+    fillTheForm(screen);
+    fireEvent.press(screen.getByLabelText("Create account"));
+    await act(async () => {});
+
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Display name").props.value).toBe("Maria Santos");
+    expect(screen.getByLabelText("Email").props.value).toBe("maria@example.com");
+    expect(screen.getByLabelText("Password").props.value).toBe("longenough1");
+    expect(screen.getByLabelText("POS").props.value).toBe(true);
+  });
+
+  it("clears the form only after the account exists", async () => {
+    const onCreate = jest.fn().mockResolvedValue(true);
+    const { screen } = setup({ onCreate });
+    fillTheForm(screen);
+    fireEvent.press(screen.getByLabelText("Create account"));
+    await act(async () => {});
+
+    expect(screen.getByLabelText("Display name").props.value).toBe("");
+    expect(screen.getByLabelText("POS").props.value).toBe(false);
+  });
 });

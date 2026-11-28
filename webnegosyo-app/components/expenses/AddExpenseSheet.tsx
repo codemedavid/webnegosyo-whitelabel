@@ -138,6 +138,9 @@ export function AddExpenseSheet({
   const [receipt, setReceipt] = useState<CapturedReceipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [drawerPickId, setDrawerPickId] = useState<string | null>(null);
+  // Set once the person taps a source themselves in this opening: from then on
+  // the sheet never re-picks for them.
+  const hasChosenSourceRef = useRef(false);
 
   // A bill and "Take out cash" never come from a picked drawer (Bills plan: no drawer).
   const offeredDrawers = mode.kind === "book" && scope === "spend" && bill === null ? drawers : NO_DRAWERS;
@@ -160,6 +163,7 @@ export function AddExpenseSheet({
     setReceipt(null);
     setError(null);
     setDrawerPickId(null);
+    hasChosenSourceRef.current = false;
     // `opening` is read only when the key (which is built from it) changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openKey]);
@@ -181,6 +185,10 @@ export function AddExpenseSheet({
   const today = manilaToday();
 
   const update = (next: AddExpenseForm) => {
+    // Once the entry is started (amount, category, date, payee…), the source it
+    // was started on is the person's: a drawer list arriving late never
+    // switches it under them.
+    hasChosenSourceRef.current = true;
     setForm(next);
     setError(null);
   };
@@ -211,9 +219,22 @@ export function AddExpenseSheet({
   const pickReceipt = () => promptForReceipt(receipt, setReceipt);
 
   const chooseDrawer = (drawer: DrawerSource | null) => {
+    hasChosenSourceRef.current = true;
     setDrawerPickId(drawer?.shiftId ?? null);
     setError(null);
   };
+
+  // An owner or manager on shift who pays for ice from "+ Expense" is almost
+  // always paying from their own open drawer. Starting on "Cash on hand" left
+  // the drawer's expected cash too high, so it read short at close by exactly
+  // that amount and the cashier looked at fault (EXP-01). Their own drawer is
+  // the starting choice once it is known (the list loads after the sheet
+  // opens); someone else's drawer is never picked for them.
+  useEffect(() => {
+    if (!visible || hasChosenSourceRef.current || drawerPickId !== null) return;
+    const own = offeredDrawers.find((drawer) => drawer.isMine);
+    if (own) setDrawerPickId(own.shiftId);
+  }, [visible, offeredDrawers, drawerPickId]);
   // One open drawer is picked at once; several ask which.
   const onDrawerChoice = () => (offeredDrawers.length === 1 ? chooseDrawer(offeredDrawers[0]) : setPanel("drawers"));
 
@@ -229,6 +250,7 @@ export function AddExpenseSheet({
       return;
     }
     if (outcome.status !== "saved") return;
+    hasChosenSourceRef.current = true;
     if (!keepOpen) {
       close();
       return;
