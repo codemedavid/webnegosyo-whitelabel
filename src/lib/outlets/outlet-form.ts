@@ -35,8 +35,7 @@ export interface OutletDraft {
   supports_dine_in: boolean
   delivery_radius_km: string
   is_active: boolean
-  // No editor yet — carried through verbatim so saving a branch never erases
-  // hours the schema already supports.
+  /** Null = "Same as store hours"; a week = this branch's own hours. */
   operating_hours: OutletOperatingHours | null
 }
 

@@ -29,6 +29,10 @@ interface BranchDetailProps {
   tenantSlug: string
   outlet: Outlet
   mapboxEnabled?: boolean
+  /** The store's opening hours (what a branch on "Same as store" follows). */
+  storeHours?: unknown
+  /** The store's "Close the storefront outside these hours" switch. */
+  enforcesHours?: boolean
   outlets: readonly StaffOutlet[]
   members: readonly RosterStaff[]
   storeWideMembers: readonly RosterStaff[]
@@ -68,6 +72,8 @@ export function BranchDetail({
   tenantSlug,
   outlet: initialOutlet,
   mapboxEnabled = false,
+  storeHours = null,
+  enforcesHours = false,
   outlets,
   members,
   storeWideMembers,
@@ -231,6 +237,9 @@ export function BranchDetail({
             mapboxEnabled={mapboxEnabled}
             tenantId={tenantId}
             isSaving={isSaving}
+            storeHours={storeHours}
+            enforcesHours={enforcesHours}
+            storeHoursHref={`/${tenantSlug}/admin/settings/hours`}
             onCancel={() => router.push(`/${tenantSlug}/admin/outlets`)}
             onSubmit={handleSave}
           />
