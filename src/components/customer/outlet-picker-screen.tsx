@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { Check, ChevronLeft, Crosshair, MapPin, Search, Store } from 'lucide-react'
-import { buildOutletCard, filterOutletsByQuery } from '@/lib/outlets/outlet-card'
+import { buildOutletCard, filterOutletsByQuery, type StoreWeek } from '@/lib/outlets/outlet-card'
 import { OUTLET_MODE_LABELS } from '@/lib/outlets/outlet-modes'
 import type { OutletOrderMode, RankedOutlet } from '@/lib/outlets/nearest-outlet'
 import type { SelectableOutlet } from '@/lib/outlets/outlet-selection'
@@ -42,13 +42,15 @@ interface OutletPickerScreenProps {
   currentOutletId?: string | null
   /** Injected so the open/closed label is decided once, not per render tick. */
   now: Date
+  /** The store's week: what a branch on "Same as store hours" shows. */
+  storeHours?: StoreWeek | null
 }
 
 /**
  * Second screen: which branch?
  *
  * Every claim on a card comes from `buildOutletCard`, which is where the
- * degradation rules live — a branch with no hours reads as open, a branch with
+ * degradation rules live — a branch with no hours of its own shows the store's, a branch with
  * no address loses its direction link rather than offering a dead one. This
  * component only lays them out.
  *
@@ -65,6 +67,7 @@ export function OutletPickerScreen({
   onSelect,
   currentOutletId = null,
   now,
+  storeHours = null,
 }: OutletPickerScreenProps) {
   const [query, setQuery] = useState('')
 
@@ -150,7 +153,8 @@ export function OutletPickerScreen({
               operating_hours: outlet.operating_hours,
               timezone: outlet.timezone,
             },
-            now
+            now,
+            storeHours
           )
           const outOfRange = mode === 'delivery' && !withinDeliveryRadius
           const isCurrent = outlet.id === currentOutletId

@@ -16,6 +16,7 @@
  */
 
 import { validateOutletSlug } from '@/lib/outlets/reserved-slugs'
+import { BranchHoursValidationError, validateBranchHours } from '@/lib/outlets/branch-hours'
 import type { Outlet, OutletOperatingHours } from '@/types/database'
 
 export type { Outlet } from '@/types/database'
@@ -164,6 +165,17 @@ export function normalizeOutletWrite(patch: OutletPatch): OutletPatch {
 
   if (patch.address !== undefined && patch.address !== null) {
     normalized.address = patch.address.trim() || null
+  }
+
+  // NULL = "Same as store hours". A week is checked strictly so a save never
+  // turns a typo into the default window.
+  if (patch.operating_hours !== undefined) {
+    try {
+      normalized.operating_hours = validateBranchHours(patch.operating_hours)
+    } catch (error) {
+      if (error instanceof BranchHoursValidationError) throw new OutletValidationError(error.message)
+      throw error
+    }
   }
 
   return normalized

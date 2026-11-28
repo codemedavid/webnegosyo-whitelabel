@@ -105,4 +105,41 @@ describe('loadOrderWriteChecks', () => {
     expect(pending.map((read) => read.table).sort()).toEqual(['menu_items', 'tenants'])
     await expect(checks).resolves.toMatchObject({ orderType: null, paymentMethod: null })
   })
+
+  test('reads the order\'s branch in the same batch and judges its own week', async () => {
+    // Arrange
+    const { client, pending } = deferredClient()
+    const branchWeek = { '3': { closed: false, open: '09:00', close: '17:00' } }
+
+    // Act
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const checks = loadOrderWriteChecks(client as any, { tenantId: 't1', menuItemIds: ['mi-1'], outletId: 'b1' })
+    await flush()
+
+    // Assert
+    const branchRead = pending.find((read) => read.table === 'outlets')!
+    expect(branchRead.filters).toEqual([['id', 'b1'], ['tenant_id', 't1']])
+    settleAll(pending, {
+      tenants: { data: { operating_hours: null, timezone: 'Asia/Manila', enforce_operating_hours: true, is_prelaunch: false }, error: null },
+      outlets: { data: { operating_hours: branchWeek, timezone: null }, error: null },
+    })
+    await expect(checks).resolves.toMatchObject({
+      hoursRow: { operating_hours: branchWeek, timezone: 'Asia/Manila', enforce_operating_hours: true, is_prelaunch: false },
+    })
+  })
+
+  test('a branch on "Same as store hours" leaves the store row as it was', async () => {
+    // Arrange
+    const { client, pending } = deferredClient()
+    const storeRow = { operating_hours: null, timezone: 'Asia/Manila', enforce_operating_hours: true, is_prelaunch: false }
+
+    // Act
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const checks = loadOrderWriteChecks(client as any, { tenantId: 't1', menuItemIds: ['mi-1'], outletId: 'b1' })
+    await flush()
+    settleAll(pending, { tenants: { data: storeRow, error: null }, outlets: { data: { operating_hours: null }, error: null } })
+
+    // Assert
+    await expect(checks).resolves.toMatchObject({ hoursRow: storeRow })
+  })
 })
