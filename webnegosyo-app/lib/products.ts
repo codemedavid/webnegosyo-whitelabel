@@ -333,18 +333,76 @@ export async function createProduct(
   return data as unknown as Product;
 }
 
+/** The form fields `pickChangedProductFields` compares, in a fixed order. */
+const EDITABLE_PRODUCT_FIELDS = [
+  "name",
+  "description",
+  "price",
+  "discounted_price",
+  "image_url",
+  "category_id",
+  "is_available",
+  "is_featured",
+  "gov_discount_eligible",
+] as const;
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+/**
+ * Only what the merchant changed since the form loaded (menu-03).
+ *
+ * The editor saves its whole form, but the dish can change underneath it:
+ * the Products list or the register marks it sold out, the web edits the
+ * price, another phone renames it. Writing every column would undo those.
+ * A field equal to what the form loaded with is left out of the write, so a
+ * change made elsewhere survives a save that never touched it.
+ */
+export function pickChangedProductFields(
+  baseline: ProductInput,
+  candidate: ProductInput
+): Partial<ProductInput> {
+  const changed: Partial<ProductInput> = {};
+  const target = changed as Record<string, unknown>;
+  for (const key of EDITABLE_PRODUCT_FIELDS) {
+    if (!(key in candidate)) continue;
+    if (!sameValue(baseline[key], candidate[key])) target[key] = candidate[key];
+  }
+  if (candidate.modifier_groups && !sameValue(baseline.modifier_groups ?? [], candidate.modifier_groups)) {
+    changed.modifier_groups = candidate.modifier_groups;
+  }
+  return changed;
+}
+
+export interface UpdateProductOptions {
+  /**
+   * What the form loaded with. When given, only the fields that differ from it
+   * are written (see `pickChangedProductFields`); nothing changed = no write.
+   */
+  baseline?: ProductInput;
+}
+
 export async function updateProduct(
   productId: string,
   tenantId: string,
-  input: ProductInput
-): Promise<Product> {
+  input: ProductInput,
+  options: UpdateProductOptions = {}
+): Promise<Product | null> {
   assertValid(input);
 
-  const order = await readMovedProductOrder(tenantId, productId, input.category_id);
+  const fields = options.baseline ? pickChangedProductFields(options.baseline, input) : input;
+  if (Object.keys(fields).length === 0) return null;
+
+  const order =
+    "category_id" in fields
+      ? await readMovedProductOrder(tenantId, productId, input.category_id)
+      : undefined;
+  const row = toMenuItemRow(fields as ProductInput);
 
   const { data, error } = await supabase
     .from("menu_items")
-    .update(order === undefined ? toMenuItemRow(input) : { ...toMenuItemRow(input), order })
+    .update(order === undefined ? row : { ...row, order })
     .eq("id", productId)
     .eq("tenant_id", tenantId)
     .select()

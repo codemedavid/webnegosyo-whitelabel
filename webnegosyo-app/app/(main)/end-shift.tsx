@@ -113,6 +113,8 @@ interface FlowProps {
 function EndShiftFlow({ shift, preview, previewNotice, draft, update, clearDraft, refetchPreview }: FlowProps) {
   const tenantId = useAuthStore((s) => s.impersonatedTenantId ?? s.tenantId);
   const userId = useAuthStore((s) => s.userId);
+  // A manager may count and close someone else's drawer here (CASH-01).
+  const isMine = shift.staffUserId === userId;
   const isTablet = isTabletScreen(useWindowDimensions());
   const isOffline = useConnectivity().status === "offline";
   const pendingSales = usePendingSaleCounts();
@@ -140,8 +142,11 @@ function EndShiftFlow({ shift, preview, previewNotice, draft, update, clearDraft
   });
   const handover = handoverCents(count?.countedCents ?? 0, floatKept);
   const receivers = useMemo(
-    () => (receiversRead.data ? toRemitReceivers(receiversRead.data, userId, Date.now()) : null),
-    [receiversRead.data, userId],
+    // The person who can't receive this cash is the cashier on THIS shift, not
+    // whoever holds the phone: a manager counting Ben's drawer (Drawer, Count &
+    // close) is a valid receiver, the server's rule too (cash.receive_check).
+    () => (receiversRead.data ? toRemitReceivers(receiversRead.data, shift.staffUserId, Date.now()) : null),
+    [receiversRead.data, shift.staffUserId],
   );
   const isRemitOff = settings.remittanceMode === "off";
 
@@ -248,7 +253,7 @@ function EndShiftFlow({ shift, preview, previewNotice, draft, update, clearDraft
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <BackHeader
-        title={`End shift · ${shift.drawerName ?? "My drawer"}`}
+        title={isMine ? `End shift · ${shift.drawerName ?? "My drawer"}` : `Close ${shift.staffName}'s drawer`}
         subtitle={`${shift.staffName} · ${formatClock(shift.openedAt)} – now${businessDay}`}
         onBack={onBack}
       />

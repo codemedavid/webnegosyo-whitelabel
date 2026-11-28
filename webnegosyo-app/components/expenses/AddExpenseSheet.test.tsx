@@ -387,6 +387,51 @@ describe("Take from a cashier's drawer (+ Expense)", () => {
     expect(screen.queryByLabelText("Paid from Cashier drawer")).toBeNull();
   });
 
+  describe("starts on your own open drawer (EXP-01)", () => {
+    const mine = { shiftId: "shift-me", drawerName: "Cashier 1", staffName: "Liza", isMine: true, availableCents: null };
+
+    it("pays from your own drawer unless you pick another source", async () => {
+      const onClose = jest.fn();
+      const screen = render(<AddExpenseSheet visible mode={bookMode} drawers={[ben, mine]} onClose={onClose} />);
+
+      expect(screen.getByText("Pay from the drawer")).toBeTruthy();
+      typeAmount(screen, ["1", "5", "0"]);
+      fireEvent.press(screen.getByLabelText("Gas / LPG"));
+      fireEvent.press(screen.getByTestId("expense-save"));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(jest.mocked(queueExpense).mock.calls[0][0].payload).toEqual({
+        kind: "drawer",
+        input: expect.objectContaining({ shiftId: "shift-me", amountCents: 15_000 }),
+      });
+    });
+
+    it("picks it when the drawer list arrives after the sheet opened", () => {
+      const screen = render(<AddExpenseSheet visible mode={bookMode} drawers={[]} onClose={jest.fn()} />);
+      expect(screen.getByText("New expense")).toBeTruthy();
+      screen.rerender(<AddExpenseSheet visible mode={bookMode} drawers={[mine]} onClose={jest.fn()} />);
+      expect(screen.getByText("Pay from the drawer")).toBeTruthy();
+    });
+
+    it("never overrides a source you picked yourself", () => {
+      const screen = render(<AddExpenseSheet visible mode={bookMode} drawers={[mine]} onClose={jest.fn()} />);
+      fireEvent.press(screen.getByLabelText("Paid from GCash"));
+      screen.rerender(<AddExpenseSheet visible mode={bookMode} drawers={[{ ...mine }]} onClose={jest.fn()} />);
+      expect(screen.getByText("New expense")).toBeTruthy();
+    });
+
+    it("does not switch an entry already started to the drawer when the list arrives late", () => {
+      const screen = render(<AddExpenseSheet visible mode={bookMode} drawers={[]} onClose={jest.fn()} />);
+      typeAmount(screen, ["5", "0"]);
+      screen.rerender(<AddExpenseSheet visible mode={bookMode} drawers={[mine]} onClose={jest.fn()} />);
+      expect(screen.getByText("New expense")).toBeTruthy();
+    });
+
+    it("never picks someone else's drawer for you", () => {
+      const screen = render(<AddExpenseSheet visible mode={bookMode} drawers={[ben]} onClose={jest.fn()} />);
+      expect(screen.getByText("New expense")).toBeTruthy();
+    });
+  });
+
   it("a bill is never paid from a picked drawer", () => {
     const bill: BillPayContext = {
       billId: "b1", name: "Rent", dueOn: "2026-10-26", amountCents: 1_500_000, usualCents: null, lastCents: null,

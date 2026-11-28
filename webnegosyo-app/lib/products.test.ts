@@ -8,6 +8,7 @@ import {
   deleteProduct,
   listCategories,
   buildEditorFormState,
+  pickChangedProductFields,
   EMPTY_PRODUCT_INPUT,
   type ProductInput,
 } from "./products";
@@ -591,5 +592,53 @@ describe("Senior/PWD eligibility switch", () => {
     const withOptions = mockUpdate();
     await updateProduct("1", "tenant-1", { ...validInput, gov_discount_eligible: true, modifier_groups: [] });
     expect(withOptions.update.mock.calls[0][0]).toMatchObject({ gov_discount_eligible: true, addons: [] });
+  });
+});
+
+describe("saving only what changed (menu-03)", () => {
+  function mockUpdate() {
+    const chain: Record<string, jest.Mock> = {};
+    ["update", "eq", "select"].forEach((m) => {
+      chain[m] = jest.fn(() => chain);
+    });
+    chain.single = jest.fn(() => Promise.resolve({ data: { id: "1" }, error: null }));
+    (supabase.from as jest.Mock).mockReturnValueOnce(chain);
+    return chain;
+  }
+
+  it("leaves a sold-out set elsewhere alone when only the price was edited", () => {
+    // Loaded while on sale; the Products list marks it sold out meanwhile;
+    // the merchant edits only the price here.
+    const changed = pickChangedProductFields(validInput, { ...validInput, price: 135 });
+    expect(changed).toEqual({ price: 135 });
+    expect(changed).not.toHaveProperty("is_available");
+  });
+
+  it("writes only the changed columns", async () => {
+    const chain = mockUpdate();
+    await updateProduct("1", "tenant-1", { ...validInput, name: "Iced Latte (L)" }, { baseline: validInput });
+    const payload = chain.update.mock.calls[0][0];
+    expect(payload).toEqual({ name: "Iced Latte (L)" });
+  });
+
+  it("does not write at all when nothing changed", async () => {
+    (supabase.from as jest.Mock).mockClear();
+    const result = await updateProduct("1", "tenant-1", { ...validInput }, { baseline: validInput });
+    expect(result).toBeNull();
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it("rewrites the options only when the groups changed", () => {
+    const groups = [{ id: "g1", name: "Size", type: "single", required: true, display_order: 0, options: [] }];
+    const baseline = { ...validInput, modifier_groups: groups } as unknown as ProductInput;
+    expect(pickChangedProductFields(baseline, { ...baseline })).toEqual({});
+    const edited = { ...baseline, modifier_groups: [{ ...groups[0], name: "Cup size" }] } as unknown as ProductInput;
+    expect(pickChangedProductFields(baseline, edited)).toHaveProperty("modifier_groups");
+  });
+
+  it("without a baseline still writes the whole form (old callers)", async () => {
+    const chain = mockUpdate();
+    await updateProduct("1", "tenant-1", validInput);
+    expect(chain.update.mock.calls[0][0]).toEqual(expect.objectContaining({ is_available: true, name: "Iced Latte" }));
   });
 });

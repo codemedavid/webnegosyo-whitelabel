@@ -2,6 +2,7 @@ import React from "react";
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import { Alert } from "react-native";
 import { ShiftCard } from "./ShiftCard";
+import { deviceExpectedFor } from "../lib/cash/shift-device-expected";
 import { closeShift, isShiftStillOpen, listOpenShifts, loadOpenShift, openShift, type ShiftRecord } from "../lib/shift-service";
 import { listCashMoves, listDrawers, recordCashMove } from "../lib/cash-drawer-service";
 
@@ -28,6 +29,7 @@ jest.mock("../lib/staff-activity/activity-service", () => ({ listOrderActivity: 
 // Wave-2 cash: these tests pin the Drawer's OLDER path (a store whose close
 // functions are not deployed), so the server calls answer "not deployed" and
 // the cash rules / receivers / cutoff reads answer nothing.
+let mockReceiversRead: { data: unknown; error: null; isLoading: boolean } = { data: undefined, error: null, isLoading: false };
 const mockCashRpc = { previewShiftClose: jest.fn(), openShiftRpc: jest.fn(), recordCashPickup: jest.fn() };
 jest.mock("../lib/cash/shift-close", () => ({
   previewShiftClose: (...args: unknown[]) => mockCashRpc.previewShiftClose(...args),
@@ -36,7 +38,7 @@ jest.mock("../lib/cash/shift-close", () => ({
 }));
 jest.mock("../lib/cash/use-cash-rules", () => ({
   useCashSettings: () => ({ data: undefined, error: null, isLoading: false }),
-  useCashReceivers: () => ({ data: undefined, error: null, isLoading: false }),
+  useCashReceivers: () => mockReceiversRead,
   useServicePeriods: () => ({ data: undefined, error: null, isLoading: false }),
 }));
 jest.mock("../lib/business-day/use-trading-day", () => ({ useCutoffSchedule: () => ({ schedule: [], isFallback: false, isLoading: false }) }));
@@ -87,6 +89,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockLedgerError = null;
   mockSession.isOwner = false;
+  mockSession.userId = "cashier";
   mockSession.permissions = ["pos"];
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
   jest.mocked(loadOpenShift).mockResolvedValue(myShift);
@@ -105,6 +108,7 @@ beforeEach(() => {
   mockCategoriesRead = { data: [], error: null };
   const notDeployed = { ok: false, kind: "not_deployed", message: "not yet" };
   mockCashRpc.previewShiftClose.mockResolvedValue(notDeployed);
+  mockReceiversRead = { data: undefined, error: null, isLoading: false };
   mockCashRpc.openShiftRpc.mockResolvedValue(notDeployed);
   mockCashRpc.recordCashPickup.mockResolvedValue(notDeployed);
 });
@@ -412,11 +416,48 @@ describe("owner floor", () => {
     await waitFor(() => expect(screen.getByText("Expenses ₱1,180 · Taken out ₱500")).toBeTruthy());
   });
 
-  it("lets the owner count and close a cashier's drawer on their behalf", async () => {
+  it("Count & close goes through the counted close (close_shift), never a direct close (CASH-01)", async () => {
+    const { router } = jest.requireMock("expo-router") as { router: { push: jest.Mock } };
+    mockSession.isOwner = true;
+    mockCashRpc.previewShiftClose.mockResolvedValue({ ok: true, data: {} });
+    const screen = render(<ShiftCard orders={[anaSale]} pageLimit={200} />);
+    await waitFor(() => expect(screen.getByText("All drawers")).toBeTruthy());
+    fireEvent.press(screen.getByLabelText("Count and close Ana's drawer"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/(main)/end-shift?shift=ana-shift"));
+    expect(mockCashRpc.previewShiftClose).toHaveBeenCalledWith("ana-shift");
+    expect(screen.queryByLabelText("Counted cash in pesos")).toBeNull();
+    expect(closeShift).not.toHaveBeenCalled();
+    // End shift sends this tablet's figure for Ana's drawer with the count:
+    // ₱2,000 float + ₱500 cash sale. Without it a non-platform store's count
+    // has no expected figure and can never close.
+    expect(deviceExpectedFor("ana-shift")).toBe(250_000);
+  });
+
+  it("a manager collecting from Ana's drawer may take the cash; Ana may not", async () => {
+    mockSession.userId = "liza";
+    mockSession.permissions = ["pos", "cash_manage"];
+    mockReceiversRead = {
+      data: [
+        { userId: "liza", name: "Liza", isOwner: false, outletId: null, isOnShift: false, lastSeenAt: null },
+        { userId: "ana", name: "Ana", isOwner: false, outletId: null, isOnShift: true, lastSeenAt: null },
+      ],
+      error: null,
+      isLoading: false,
+    };
+    const screen = render(<ShiftCard orders={[anaSale]} pageLimit={200} />);
+    await waitFor(() => expect(screen.getByText("All drawers")).toBeTruthy());
+    fireEvent.press(screen.getByLabelText("Collect cash from Ana"));
+    expect(screen.getByLabelText("Liza")).toBeTruthy();
+    expect(screen.queryByLabelText(/^Ana/)).toBeNull();
+  });
+
+  it("on a store without the counted close yet, the owner still counts and closes a cashier's drawer", async () => {
     mockSession.isOwner = true;
     const screen = render(<ShiftCard orders={[anaSale]} pageLimit={200} />);
     await waitFor(() => expect(screen.getByText("All drawers")).toBeTruthy());
     fireEvent.press(screen.getByLabelText("Count and close Ana's drawer"));
+    // The close functions are asked first (not deployed here), then the sheet opens.
+    await waitFor(() => expect(screen.getByLabelText("Counted cash in pesos")).toBeTruthy());
     fireEvent.changeText(screen.getByLabelText("Counted cash in pesos"), "2500");
     fireEvent.press(screen.getByLabelText("Confirm the count"));
     await waitFor(() => expect(screen.getByText("End Ana's shift")).toBeTruthy());

@@ -206,27 +206,31 @@ export default function TeamScreen() {
     );
   });
 
-  const handleCreate = (draft: NewStaffDraft) => {
+  // Resolves true only when the account was created, so the sheet keeps the
+  // owner's answers on a refusal (STAFF-01).
+  const handleCreate = async (draft: NewStaffDraft): Promise<boolean> => {
     setBusy(true);
-    void (async () => {
-      try {
-        await createStaff(invokeManageStaff, {
-          ...draft,
-          // A branch admin may only fill its own branch; the server enforces
-          // this too, so the lock here is honesty, not the boundary.
-          outletId: isOwner ? draft.outletId : myOutletId,
-        });
-        setIsAddOpen(false);
-        await reload();
-      } catch (error) {
-        Alert.alert(
-          "Could not add them",
-          error instanceof Error ? error.message : "The staff request failed",
-        );
-      } finally {
-        setBusy(false);
-      }
-    })();
+    try {
+      await createStaff(invokeManageStaff, {
+        ...draft,
+        // A branch admin may only fill its own branch; the server enforces
+        // this too, so the lock here is honesty, not the boundary.
+        outletId: isOwner ? draft.outletId : myOutletId,
+      });
+    } catch (error) {
+      Alert.alert(
+        "Could not add them",
+        error instanceof Error ? error.message : "The staff request failed",
+      );
+      setBusy(false);
+      return false;
+    }
+    setIsAddOpen(false);
+    setBusy(false);
+    // The account exists now: the sheet clears at once, and the roster refresh
+    // runs on its own (a slow or failed one is not a failed create).
+    void reload().catch(() => undefined);
+    return true;
   };
 
   if (!allowed) {

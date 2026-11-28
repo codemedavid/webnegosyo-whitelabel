@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
   Alert,
   Image,
 } from "react-native";
-import { useLocalSearchParams, router } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, router } from "expo-router";
 import { FunctionReference } from "convex/server";
 import { useAuthStore } from "../../../stores/auth-store";
 import { useHasPermission } from "../../../lib/use-has-permission";
@@ -40,6 +40,7 @@ import { notifyMenuRevalidate } from "../../../lib/menu-revalidate";
 import { useMenuCatalogCache } from "../../../lib/query/use-products";
 import { productHref, recipeHref } from "../../../lib/navigation";
 import { goTo } from "../../../lib/tab-navigation";
+import { takeRecipeReturn } from "../../../lib/editor-return";
 import { pickProductImage } from "../../../lib/image-picker";
 import { colors, typography, spacing, radius, shadow } from "../../../theme/colors";
 import { Card } from "../../../components/Card";
@@ -75,6 +76,8 @@ export default function ProductEditorScreen() {
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(!isNew);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -100,10 +103,16 @@ export default function ProductEditorScreen() {
   // when the user goes Edit(A) → back → Add. Always derive state from
   // buildEditorFormState (null on the add path) so the previous product's data
   // can never leak into a fresh "New Product" form.
+  // What the form loaded with, so a save writes only what the merchant changed
+  // and never undoes a sold-out, price or name set elsewhere meanwhile (menu-03).
+  const baselineRef = useRef<ProductInput | null>(null);
   const applyEditorState = (
     loaded: Parameters<typeof buildEditorFormState>[0]
   ) => {
     const state = buildEditorFormState(loaded);
+    baselineRef.current = loaded
+      ? { ...state.form, modifier_groups: serializeModifierGroups(state.modifierGroups) }
+      : null;
     setForm(state.form);
     setPriceText(state.priceText);
     setDiscountedPriceText(state.discountedPriceText);
@@ -112,29 +121,91 @@ export default function ProductEditorScreen() {
     setModifierErrors({});
   };
 
-  useEffect(() => {
-    if (!tenantId) return;
-    (async () => {
-      const cats = await listCategories(tenantId);
-      setCategories(cats);
-      if (isNew) {
-        applyEditorState(null);
-      } else {
-        const { data } = await supabase
-          .from("menu_items")
-          .select("*")
-          .eq("id", productId)
-          .eq("tenant_id", tenantId)
-          .single();
-        applyEditorState(data ?? null);
+  // The screen is a persistent tab that never unmounts, so it must reload the
+  // dish every time it is shown, not only when the id changes: reopening the
+  // same dish used to show last visit's half-typed edits and the sold-out state
+  // from before (menu-03). The one exception is coming back from this dish's
+  // own recipe screen, which must keep what the merchant is typing.
+  const keepFormOnReturnRef = useRef(false);
+  const loadedIdRef = useRef<string | null>(null);
+  const loadSeqRef = useRef(0);
+  const latestCostRef = useRef<CostRecord | null | undefined>(undefined);
+  latestCostRef.current = costRecord;
+
+  useFocusEffect(
+    useCallback(() => {
+      // "Try again" bumps this to run the load once more while the screen stays focused.
+      void reloadNonce;
+      if (!tenantId) return;
+      const isRecipeReturn = keepFormOnReturnRef.current && takeRecipeReturn(productId);
+      keepFormOnReturnRef.current = false;
+      if (isRecipeReturn && loadedIdRef.current === productId && !isNew) {
+        // Back from this dish's own recipe screen: keep what is typed, but
+        // re-read whether it is on sale (the status line), in the form AND the
+        // baseline, so the save still never writes it.
+        void (async () => {
+          const { data } = await supabase
+            .from("menu_items")
+            .select("is_available")
+            .eq("id", productId)
+            .eq("tenant_id", tenantId)
+            .maybeSingle();
+          const isAvailable = (data as { is_available?: boolean } | null)?.is_available;
+          if (typeof isAvailable !== "boolean") return;
+          setForm((prev) => ({ ...prev, is_available: isAvailable }));
+          if (baselineRef.current) baselineRef.current = { ...baselineRef.current, is_available: isAvailable };
+        })();
+        return;
       }
-      setIsLoading(false);
-    })();
-  }, [tenantId, productId, isNew]);
+      const seq = ++loadSeqRef.current;
+      // Every reload hides the form until the fresh row is in: a half-typed
+      // form from the last visit must never be on screen, editable, meanwhile.
+      setIsLoading(true);
+      setLoadError(null);
+      baselineRef.current = null;
+      (async () => {
+        try {
+          const cats = await listCategories(tenantId);
+          let loaded: Parameters<typeof buildEditorFormState>[0] = null;
+          if (!isNew) {
+            const { data, error } = await supabase
+              .from("menu_items")
+              .select("*")
+              .eq("id", productId)
+              .eq("tenant_id", tenantId)
+              .single();
+            // A failed read is not an empty dish: never open the blank form
+            // over a real one (its save would overwrite the dish with blanks).
+            if (error || !data) throw error ?? new Error("This dish could not be found.");
+            loaded = data;
+          }
+          // A slower answer for the dish opened before must not overwrite this one.
+          if (seq !== loadSeqRef.current) return;
+          setCategories(cats);
+          applyEditorState(loaded);
+          // The cost belongs to THIS dish: start from its own saved cost, or blank (menu-02).
+          const cost = latestCostRef.current;
+          setCostText(!isNew && cost ? String(cost.costPrice) : "");
+          loadedIdRef.current = productId;
+          setIsLoading(false);
+        } catch (error) {
+          if (seq !== loadSeqRef.current) return;
+          loadedIdRef.current = null;
+          setLoadError(error instanceof Error && error.message ? error.message : "Check your connection and try again.");
+          setIsLoading(false);
+        }
+      })();
+    }, [tenantId, productId, isNew, reloadNonce])
+  );
+
+  // A dish without a saved cost must not keep the last dish's (menu-02).
+  useEffect(() => {
+    setCostText("");
+  }, [productId]);
 
   useEffect(() => {
     if (costRecord) setCostText(String(costRecord.costPrice));
-  }, [costRecord]);
+  }, [costRecord, productId]);
 
   const margin = useMemo(() => {
     const cost = parseFloat(costText);
@@ -198,6 +269,11 @@ export default function ProductEditorScreen() {
       setModifierErrors(modifierValidation.errors);
       return;
     }
+    // Never save over a dish whose current row this form does not hold.
+    if (!isNew && baselineRef.current === null) {
+      Alert.alert("Not loaded yet", "Wait for the dish to load, then save again.");
+      return;
+    }
     setErrors({});
     setModifierErrors({});
     setIsSaving(true);
@@ -209,7 +285,9 @@ export default function ProductEditorScreen() {
         // "Cannot read property 'stale' of undefined". See lib/tab-navigation.ts.
         goTo(router, productHref(created.id));
       } else {
-        await updateProduct(productId, tenantId, candidate);
+        await updateProduct(productId, tenantId, candidate, {
+          baseline: baselineRef.current ?? undefined,
+        });
       }
       void invalidateMenuCatalog(tenantId);
       if (tenantSlug) void notifyMenuRevalidate(tenantId, tenantSlug);
@@ -271,6 +349,22 @@ export default function ProductEditorScreen() {
 
   if (isLoading) {
     return <LoadingState fullScreen message="Loading product..." />;
+  }
+
+  if (loadError) {
+    return (
+      <View style={[styles.screen, styles.content]}>
+        <Text style={styles.title}>{"Couldn't load this dish"}</Text>
+        <Text style={styles.availabilityHint}>{loadError}</Text>
+        <TouchableOpacity
+          style={styles.secondaryButton}
+          accessibilityRole="button"
+          onPress={() => setReloadNonce((n) => n + 1)}
+        >
+          <Text style={styles.secondaryButtonText}>Try again</Text>
+        </TouchableOpacity>
+      </View>
+    );
   }
 
   return (
@@ -362,14 +456,26 @@ export default function ProductEditorScreen() {
         </ScrollView>
         {errors.category_id && <Text style={styles.errorText}>{errors.category_id}</Text>}
 
-        <View style={styles.switchRow}>
-          <Text style={styles.label}>Available</Text>
-          <Switch
-            value={form.is_available}
-            onValueChange={(v) => updateField("is_available", v)}
-            trackColor={{ false: colors.separator, true: colors.success }}
-          />
-        </View>
+        {isNew ? (
+          <View style={styles.switchRow}>
+            <Text style={styles.label}>Available</Text>
+            <Switch
+              value={form.is_available}
+              onValueChange={(v) => updateField("is_available", v)}
+              trackColor={{ false: colors.separator, true: colors.success }}
+            />
+          </View>
+        ) : (
+          // An existing dish is put on or off sale from the Products list only:
+          // that switch checks stock and the kitchen's auto sold-out, this form
+          // never wrote either (menu-04). Here it is a status line.
+          <View style={styles.switchRow}>
+            <View style={styles.availabilityCopy}>
+              <Text style={styles.label}>{form.is_available ? "On sale" : "Sold out"}</Text>
+              <Text style={styles.availabilityHint}>Turn it on or off from the Products list.</Text>
+            </View>
+          </View>
+        )}
         <View style={styles.switchRow}>
           <Text style={styles.label}>Featured</Text>
           <Switch
@@ -401,7 +507,10 @@ export default function ProductEditorScreen() {
           </Text>
           <TouchableOpacity
             style={styles.secondaryButton}
-            onPress={() => router.push(recipeHref(productId as string))}
+            onPress={() => {
+              keepFormOnReturnRef.current = true;
+              router.push(recipeHref(productId as string));
+            }}
           >
             <Text style={styles.secondaryButtonText}>Edit Ingredients</Text>
           </TouchableOpacity>
@@ -508,6 +617,8 @@ const styles = StyleSheet.create({
   categoryPillText: { ...typography.caption, color: colors.textSecondary, fontWeight: "500" },
   categoryPillTextActive: { color: colors.textOnDark },
   switchRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: spacing.md },
+  availabilityCopy: { flex: 1, gap: 2 },
+  availabilityHint: { ...typography.caption, color: colors.textMuted },
   marginSummary: { marginTop: spacing.sm },
   marginText: { ...typography.caption, color: colors.textSecondary },
   secondaryButton: {
