@@ -111,7 +111,7 @@ export const mobileDownloads: MobileDownload[] = [
     label: "WebNegosyo for Android",
     store: "Direct download",
     kind: "apk",
-    href: "https://github.com/codemedavid/webnegosyo-whitelabel/releases/download/merchant-app-v1.0.23/WebNegosyo-1.0.23-build58.apk",
+    href: "https://github.com/codemedavid/webnegosyo-whitelabel/releases/download/merchant-app-v1.0.23/WebNegosyo-1.0.23-build59.apk",
     available: true,
     version: "1.0.23",
     size: "124 MB",
