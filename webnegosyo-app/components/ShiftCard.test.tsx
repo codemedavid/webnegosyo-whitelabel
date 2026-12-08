@@ -263,10 +263,12 @@ it("closes once when End shift is tapped twice before the first tap lands", asyn
   await waitFor(() => expect(closeShift).toHaveBeenCalledTimes(1));
   finish();
   // Re-rendering the card after a close takes ~0.8s on this renderer; under
-  // the parallel run that overshoots waitFor's 1s default.
+  // the parallel run that overshoots waitFor's 1s default. The test gets its
+  // own 15s limit: the 5s wait below equals Jest's default per-test limit, so
+  // any slowdown under a full parallel run failed the test before the wait ended.
   await waitFor(() => expect(screen.queryByLabelText("End shift and save the count")).toBeNull(), { timeout: 5_000 });
   expect(closeShift).toHaveBeenCalledTimes(1);
-});
+}, 15_000);
 
 it("reads a decimal-comma count the way the tablet's keypad typed it", async () => {
   const screen = render(<ShiftCard orders={orders} pageLimit={200} />);
