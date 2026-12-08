@@ -88,9 +88,13 @@ export function useBranchPricing({
       resolveAll: <T extends OverridableMenuItem>(items: readonly T[]): T[] =>
         items.map((item) => resolveItem(item)),
       selectedOutletId: selection.outlet?.id ?? null,
+      /** The chosen branch row (its hours included), or null. */
+      selectedOutlet: selection.outlet ?? null,
+      /** Active branches, for "open while any branch is" before one is chosen. */
+      outlets,
       /** True when the override query failed; the prices on screen may be wrong. */
       didFail,
     }),
-    [resolveItem, selection.outlet?.id, didFail]
+    [resolveItem, selection.outlet, outlets, didFail]
   )
 }

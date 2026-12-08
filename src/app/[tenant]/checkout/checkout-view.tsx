@@ -62,7 +62,7 @@ export function CheckoutView({ tenantSlug, initialTenant, config }: UseCheckoutI
   // the customer is never held on a spinner before being asked it. The hook
   // reports its OWN readiness, so this never renders an empty picker.
   if (checkout.outlet.isMissingRequiredSelection) {
-    return <CheckoutOutletScreen outlet={checkout.outlet} />
+    return <CheckoutOutletScreen outlet={checkout.outlet} storeHours={checkout.tenant} />
   }
 
   if (checkout.isLoading) return <CheckoutLoading />

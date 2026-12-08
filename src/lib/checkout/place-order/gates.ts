@@ -12,6 +12,7 @@ import {
 import { isMultiBranchEnabled } from '@/lib/outlets/multi-branch-flag'
 import { requireCheckoutOutlet } from '@/lib/outlets/order-outlet'
 import { getClosedOrderError, type StoreHoursSource } from '@/lib/store-open-status'
+import { branchHoursSource, type BranchHoursFields } from '@/lib/outlets/branch-hours'
 import type { LoyverseTenant } from '@/lib/loyverse/tenant'
 import type { CheckoutOrderTypeRow } from '@/lib/checkout/checkout-order-type'
 import type { OrderTypeRead } from '@/lib/checkout/load-order-tenant-context'
@@ -114,14 +115,22 @@ export async function checkLoyverseStock(
  * the Messenger fallback for an order the store never accepts. The tenant
  * Supabase writer has no guard at all. Judged on the VALIDATED schedule:
  * an out-of-policy time is stored as ASAP, so it is judged as ASAP.
+ *
+ * Judged on the RESOLVED branch's hours (its own week, else the store's), so
+ * it runs after `resolveBranch`: a branch open late takes orders while the
+ * store week says closed, and the reverse. The store's switch and pre-launch
+ * still decide for every branch. No branch (single location) = the store.
  */
 export function checkStoreOpen(
   tenantConfig: TenantConfig,
-  validatedScheduledISO: string | undefined
+  validatedScheduledISO: string | undefined,
+  branchHours: BranchHoursFields | null = null
 ): PlaceOrderFailure | null {
-  const closedError = getClosedOrderError(tenantConfig as StoreHoursSource, new Date(), {
-    isScheduled: !!validatedScheduledISO,
-  })
+  const closedError = getClosedOrderError(
+    branchHoursSource(tenantConfig as StoreHoursSource, branchHours),
+    new Date(),
+    { isScheduled: !!validatedScheduledISO }
+  )
   return closedError ? refused(closedError) : null
 }
 
@@ -137,15 +146,17 @@ export async function resolveBranch(
   tenantConfig: TenantConfig,
   tenantId: string,
   outletId: string | undefined
-): Promise<Gate<{ outlet: ResolvedOutlet | null; origin: OriginOutletFields | null }>> {
-  if (!isMultiBranchEnabled(tenantConfig)) return { ok: true, value: { outlet: null, origin: null } }
+): Promise<Gate<{ outlet: ResolvedOutlet | null; origin: OriginOutletFields | null; hours: BranchHoursFields | null }>> {
+  if (!isMultiBranchEnabled(tenantConfig)) return { ok: true, value: { outlet: null, origin: null, hours: null } }
 
   const { data: outletRows, error: outletError } = await db
     .from('outlets')
-    .select('id, name, is_active, address, latitude, longitude, delivery_radius_km')
+    .select('id, name, is_active, address, latitude, longitude, delivery_radius_km, operating_hours, timezone')
     .eq('tenant_id', tenantId)
   if (outletError) return { ok: false, failure: lost('Unable to verify your branch. Please try again.') }
-  const branchRows = (outletRows ?? []) as Array<OriginOutletFields & { name: string; is_active: boolean }>
+  const branchRows = (outletRows ?? []) as Array<
+    OriginOutletFields & BranchHoursFields & { name: string; is_active: boolean }
+  >
   try {
     const outlet = requireCheckoutOutlet({
       isEnabled: true,
@@ -154,8 +165,9 @@ export async function resolveBranch(
     })
     // The resolved branch's own pin and radius: a delivery starts THERE when
     // it is pinned (fee, Lalamove signature check), else at the store.
-    const origin = outlet ? branchRows.find((row) => row.id === outlet.id) ?? null : null
-    return { ok: true, value: { outlet, origin } }
+    const row = outlet ? branchRows.find((candidate) => candidate.id === outlet.id) ?? null : null
+    const hours = row ? { operating_hours: row.operating_hours, timezone: row.timezone } : null
+    return { ok: true, value: { outlet, origin: row, hours } }
   } catch (error) {
     return {
       ok: false,

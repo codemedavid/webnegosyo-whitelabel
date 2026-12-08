@@ -7,6 +7,8 @@ import { cache } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { readCutoffScheduleForDisplay } from '@/lib/business-day/read-schedule'
 import { getClosedOrderError, type StoreHoursSource } from '@/lib/store-open-status'
+import { branchHoursSource, type BranchHoursFields } from '@/lib/outlets/branch-hours'
+import { ORDER_OUTLET_ID_KEY } from '@/lib/outlets/order-outlet'
 import { verifyTenantPermission } from '@/lib/admin-service'
 import { createConvexServerClient } from '@/lib/convex/server'
 import { buildLalamoveDeliveryArgs } from '@/lib/lalamove-order-details'
@@ -629,7 +631,7 @@ export async function createOrder(
   // parallel batch; their answers are judged below in the original order, so
   // the refusal a caller hears is unchanged. See order-write-checks.ts.
   const menuItemIds = [...new Set(boundedItems.map(i => i.menu_item_id))]
-  const checks = await loadOrderWriteChecks(supabase, { tenantId, menuItemIds, orderTypeId, paymentMethodId })
+  const checks = await loadOrderWriteChecks(supabase, { tenantId, menuItemIds, orderTypeId, paymentMethodId, outletId })
 
   // SERVER-SIDE OPERATING-HOURS VALIDATION: the client already blocks the UI, but
   // that is bypassable. This is the authoritative check. Scheduled (advance) orders
@@ -943,17 +945,25 @@ export async function createOrderConvex(
   // Hours live in Supabase (the tenants table) regardless of the order backend.
   const supabase = await createClient()
   // The order type's display name is read alongside the hours (independent).
-  const [{ data: hoursRow }, orderTypeName] = await Promise.all([
+  // The branch (validated by the caller, stamped in customer_data) answers with
+  // its own week when it has one — see src/lib/outlets/branch-hours.ts.
+  const branchId = typeof customerData?.[ORDER_OUTLET_ID_KEY] === 'string' ? (customerData[ORDER_OUTLET_ID_KEY] as string) : null
+  const [{ data: hoursRow }, orderTypeName, branchHoursRow] = await Promise.all([
     supabase
       .from('tenants')
       .select('operating_hours, timezone, enforce_operating_hours, is_prelaunch, convex_schema_version')
       .eq('id', tenantId)
       .maybeSingle(),
     orderTypeId ? getOrderTypeName(orderTypeId) : Promise.resolve(null),
+    branchId
+      ? supabase.from('outlets').select('operating_hours, timezone').eq('id', branchId).eq('tenant_id', tenantId).maybeSingle()
+      : Promise.resolve({ data: null }),
   ])
 
   const closedError = getClosedOrderError(
-    hoursRow as StoreHoursSource | null,
+    hoursRow
+      ? branchHoursSource(hoursRow as StoreHoursSource, (branchHoursRow?.data ?? null) as BranchHoursFields | null)
+      : null,
     new Date(),
     { isScheduled: !!scheduledForISO },
   )

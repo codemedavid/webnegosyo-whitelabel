@@ -101,6 +101,8 @@ import { afterPaymentStepEntryReleased } from '@/components/customer/checkout-te
 import { toast } from 'sonner'
 import type { QrOrderPayloadV1 } from '@/types/qr-order'
 import type { Tenant } from '@/types/database'
+import { isMultiBranchEnabled } from '@/lib/outlets/multi-branch-flag'
+import { branchHoursSource } from '@/lib/outlets/branch-hours'
 
 export type { CompletedOrderData }
 
@@ -277,6 +279,23 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
   // the charge billed: rounded, never negative, never a string.
   const serviceChargeAmount = computeServiceCharge(selectedOrderTypeData, total)
 
+  // The chosen branch's hours (its own week, else the store's) shape the
+  // schedule slots and the closed gate below. Single-location = the store.
+  const checkoutOutletRow = useMemo(
+    () => outlet.choices.find((entry) => entry.outlet.id === outlet.selectedOutletId)?.outlet ?? null,
+    [outlet.choices, outlet.selectedOutletId],
+  )
+  const checkoutBranchHours = useMemo(
+    () => (isMultiBranchEnabled(tenant)
+      ? { selectedOutlet: checkoutOutletRow, outlets: outlet.choices.map((entry) => entry.outlet) }
+      : undefined),
+    [tenant, checkoutOutletRow, outlet.choices],
+  )
+  const scheduleHours = useMemo(
+    () => branchHoursSource(tenant, isMultiBranchEnabled(tenant) ? checkoutOutletRow : null).operating_hours as Tenant['operating_hours'] | null,
+    [tenant, checkoutOutletRow],
+  )
+
   // Advance-order scheduling for the selected order type (see useCheckoutSchedule).
   const {
     now,
@@ -299,12 +318,12 @@ export function useCheckout({ tenantSlug, initialTenant, config }: UseCheckoutIn
   } = useCheckoutSchedule({
     selectedOrderType: selectedOrderTypeData,
     items,
-    operatingHours: tenant?.operating_hours,
+    operatingHours: scheduleHours,
   })
   // Operating-hours enforcement. A scheduled (advance) order is allowed while
   // the shop is shut — pre-ordering is the point of the feature — so only ASAP
   // checkouts are gated by the hours. A pre-launch store refuses both.
-  const openStatus = useStoreOpenStatus(tenant)
+  const openStatus = useStoreOpenStatus(tenant, checkoutBranchHours)
 
   const selectedDeliveryOutlet = useMemo(
     () => deliveryQuoteOutlet(outlet.choices, outlet.selectedOutletId),

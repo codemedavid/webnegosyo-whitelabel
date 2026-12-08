@@ -12,6 +12,9 @@
  * caller hears is unchanged.
  */
 
+import { branchHoursSource, type BranchHoursFields } from '@/lib/outlets/branch-hours'
+import type { StoreHoursSource } from '@/lib/store-open-status'
+
 interface QueryResult<T> {
   data: T | null
   error: unknown
@@ -28,6 +31,11 @@ export interface OrderWriteChecksInput {
   menuItemIds: string[]
   orderTypeId?: string
   paymentMethodId?: string
+  /**
+   * The branch fulfilling the order, already validated by the caller. Its own
+   * hours (when it has them) replace the store's in `hoursRow`.
+   */
+  outletId?: string | null
 }
 
 export interface OrderWriteChecks {
@@ -39,13 +47,45 @@ export interface OrderWriteChecks {
   paymentMethod: QueryResult<{ id: string }> | null
 }
 
-async function readHours(client: OrderWriteChecksClient, tenantId: string): Promise<unknown> {
+async function readStoreHours(client: OrderWriteChecksClient, tenantId: string): Promise<unknown> {
   const { data } = await client
     .from('tenants')
     .select('operating_hours, timezone, enforce_operating_hours, is_prelaunch')
     .eq('id', tenantId)
     .maybeSingle()
   return data
+}
+
+async function readBranchHours(
+  client: OrderWriteChecksClient,
+  tenantId: string,
+  outletId: string | null | undefined,
+): Promise<BranchHoursFields | null> {
+  if (!outletId) return null
+  const { data } = await client
+    .from('outlets')
+    .select('operating_hours, timezone')
+    .eq('id', outletId)
+    .eq('tenant_id', tenantId)
+    .maybeSingle()
+  return (data as BranchHoursFields | null) ?? null
+}
+
+/**
+ * The store's row with the branch's own week in place of the store's, when it
+ * has one. Still `null` when the store row is missing, exactly as before.
+ */
+async function readHours(
+  client: OrderWriteChecksClient,
+  tenantId: string,
+  outletId: string | null | undefined,
+): Promise<unknown> {
+  const [store, branch] = await Promise.all([
+    readStoreHours(client, tenantId),
+    readBranchHours(client, tenantId, outletId),
+  ])
+  if (!store || !branch) return store
+  return branchHoursSource(store as StoreHoursSource, branch)
 }
 
 async function readMenuItems(
@@ -74,7 +114,7 @@ export async function loadOrderWriteChecks(
   // Every read is its own async call, so a synchronous throw inside one
   // becomes a rejection Promise.all owns — never an orphaned, unhandled one.
   const [hoursRow, menuItems, orderType, paymentMethod] = await Promise.all([
-    readHours(client, input.tenantId),
+    readHours(client, input.tenantId, input.outletId),
     readMenuItems(client, input.tenantId, input.menuItemIds),
     readTenantRow<{ id: string; name?: string | null }>(client, 'order_types', 'id, name', input.orderTypeId, input.tenantId),
     readTenantRow<{ id: string }>(client, 'payment_methods', 'id', input.paymentMethodId, input.tenantId),
