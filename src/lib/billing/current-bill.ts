@@ -202,7 +202,8 @@ export function resolveCurrentBill(
   if (!planCode) {
     if (todayKey < holdDayKey) return base
     const billsOwed = countBillsStarted(dueDayKey, billingMonths, todayKey)
-    return { ...base, state: 'on_hold', daysLate: daysFrom(dueDayKey, todayKey), billsOwed, amountDuePhp: billsOwed * cyclePricePhp }
+    // No amount: the price on file is not confirmed (owner 2026-11-15: never show a price as owed).
+    return { ...base, state: 'on_hold', daysLate: daysFrom(dueDayKey, todayKey), billsOwed, amountDuePhp: 0 }
   }
 
   if (todayKey < dueDayKey) {
@@ -297,7 +298,9 @@ export function billMessage(bill: CurrentBill): BillMessage | null {
       return {
         tone: 'urgent',
         title: 'Your admin tools are paused',
-        body: `Pay ${amount} to turn them back on. Your store is still open and taking orders.`,
+        body: bill.amountDuePhp > 0
+          ? `Pay ${amount} to turn them back on. Your store is still open and taking orders.`
+          : 'Message us or send your receipt to turn them back on. Your store is still open and taking orders.',
       }
     case 'paused':
       return { tone: 'urgent', title: 'Your account is on hold', body: 'Message us and we will sort it out with you. Your store is still taking orders.' }

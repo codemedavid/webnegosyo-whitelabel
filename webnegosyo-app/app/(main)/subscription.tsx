@@ -61,10 +61,12 @@ export default function SubscriptionScreen() {
               ) : (
                 <>
                   <Row label="Plan" value={bill.planLabel ?? "Being confirmed"} />
-                  <Row
-                    label={bill.billingMonths > 1 ? `Every ${bill.billingMonths} months` : "Each month"}
-                    value={bill.state === "free" ? "Free" : formatPeso(bill.cyclePricePhp)}
-                  />
+                  {bill.planCode ? (
+                    <Row
+                      label={bill.billingMonths > 1 ? `Every ${bill.billingMonths} months` : "Each month"}
+                      value={bill.state === "free" ? "Free" : formatPeso(bill.cyclePricePhp)}
+                    />
+                  ) : null}
                   {bill.dueDayKey && bill.state !== "free" && bill.state !== "cancelled" ? (
                     <Row label="Next billing date" value={formatDayKey(bill.dueDayKey)} strong />
                   ) : null}

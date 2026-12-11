@@ -99,7 +99,7 @@ export default async function SubscriptionPage({ params }: { params: Promise<{ t
     { role: appUser.role, tenant_id: appUser.tenant_id, is_owner: appUser.is_owner ?? null, outlet_id: appUser.outlet_id ?? null },
     tenant.id
   )
-  const suggestedAmount = bill.amountDuePhp || bill.cyclePricePhp || null
+  const suggestedAmount = bill.amountDuePhp || (bill.planCode ? bill.cyclePricePhp : 0) || null
   const isBilled = bill.state !== 'free' && bill.state !== 'cancelled'
 
   return (
@@ -139,10 +139,13 @@ export default async function SubscriptionPage({ params }: { params: Promise<{ t
               <dt className="text-neutral-500">Plan</dt>
               <dd className="font-semibold text-neutral-900">{bill.planLabel ?? <span className="font-normal text-neutral-500">Being confirmed by our team</span>}</dd>
             </div>
-            <div>
-              <dt className="text-neutral-500">{bill.billingMonths > 1 ? `Every ${bill.billingMonths} months` : 'Each month'}</dt>
-              <dd className="font-semibold text-neutral-900">{bill.state === 'free' ? 'Free' : formatPeso(bill.cyclePricePhp)}</dd>
-            </div>
+            {/* No price until the team confirms the plan (owner 2026-11-15: never show a price as owed). */}
+            {bill.planCode && (
+              <div>
+                <dt className="text-neutral-500">{bill.billingMonths > 1 ? `Every ${bill.billingMonths} months` : 'Each month'}</dt>
+                <dd className="font-semibold text-neutral-900">{bill.state === 'free' ? 'Free' : formatPeso(bill.cyclePricePhp)}</dd>
+              </div>
+            )}
             {bill.dueDayKey && isBilled && (
               <div>
                 <dt className="text-neutral-500">Next billing date</dt>

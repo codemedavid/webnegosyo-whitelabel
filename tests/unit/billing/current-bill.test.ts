@@ -114,7 +114,8 @@ describe('unconfirmed plan', () => {
   const sub = { status: 'active', paid_through: '2026-10-02', grace_days: 3, plan_code: null, monthly_price_php: 649, billing_months: 1, cycle_price_php: null }
   it('says on hold once the gate holds the store, but never reminds', () => {
     const bill = resolveCurrentBill(sub, '2026-12-11')
-    expect(bill).toMatchObject({ state: 'on_hold', billsOwed: 3, amountDuePhp: 1947 })
+    expect(bill).toMatchObject({ state: 'on_hold', billsOwed: 3, amountDuePhp: 0 })
+    expect(billMessage(bill)?.body).not.toMatch(/₱/)
     expect(reminderStepFor(bill)).toBeNull()
     expect(reminderStepFor(resolveCurrentBill(sub, '2026-10-10'))).toBeNull()
   })
