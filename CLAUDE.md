@@ -122,6 +122,7 @@ Each feature keeps its rules in a `CLAUDE.md` beside its code. Claude Code loads
 | Sales numbers and sales reports | `src/lib/reports/CLAUDE.md` | net sales, discounts, payment buckets, `report_*` SQL twins, `/admin/reports` |
 | Senior/PWD sales book | `src/lib/gov-discount-ledger/CLAUDE.md` | route guards, PINs, ledger, online claims |
 | SMS automations | `src/lib/sms-automations/CLAUDE.md` | recipes, planner, `sms_outbox`, at-most-once delivery, reward codes |
+| Subscriptions and billing | `src/lib/billing/CLAUDE.md` | plans, bill engine, receipts, Who to ask, reminders, app screen |
 | Store onboarding | `src/lib/onboarding/CLAUDE.md` | set-up link, wizard, build, launch hero, Start here, funnel |
 | Tenant branding, card templates and page layouts | `src/components/customer/card-templates/CLAUDE.md` | colour fields, card templates, `card_*` knobs, layouts |
 | Welcome Builder | `src/lib/welcome-builder/CLAUDE.md` | welcome page designs, welcome-only blocks, guaranteed entry |

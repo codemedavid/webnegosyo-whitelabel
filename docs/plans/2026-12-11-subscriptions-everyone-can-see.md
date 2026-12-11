@@ -30,6 +30,8 @@ checkout (gitignored: it names clients; the repo is public). Its
 
 ## Rules this design keeps
 
+- **Unconfirmed plan = no price, no reminders, never chased**, but a store the gate holds is told it is on hold (found walking sample-demo, 2026-12-11).
+
 - **Nothing is sent to a store until the owner has confirmed its plan.** A
   store gets reminders only when `plan_code` is set, and the owner sets it per
   store from the worklist ("Set plan"). No bulk UPDATE of live rows
