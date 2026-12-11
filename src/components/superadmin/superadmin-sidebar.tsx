@@ -23,6 +23,7 @@ import {
   Activity,
   UserCog,
   Smartphone,
+  PhoneCall,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
@@ -70,6 +71,7 @@ const navGroups: SidebarGroup[] = [
       { label: 'Customer Apps', href: '/superadmin/apps', icon: Smartphone },
       { label: 'MCP Keys', href: '/superadmin/mcp-keys', icon: KeyRound },
       { label: 'Subscriptions', href: '/superadmin/subscriptions', icon: CreditCard },
+      { label: 'Who to ask', href: '/superadmin/subscriptions/collections', icon: PhoneCall },
       { label: 'Billing Calendar', href: '/superadmin/subscriptions/calendar', icon: CalendarDays },
       { label: "What's New", href: '/superadmin/whats-new', icon: Megaphone },
       { label: 'University', href: '/superadmin/university', icon: GraduationCap },
