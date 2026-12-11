@@ -10,7 +10,7 @@
  * rename one, only add.
  */
 
-import { PLAN_LABELS } from '@/lib/billing/current-bill'
+import { PLAN_LABELS, addDayKeys, addMonthKeys } from '@/lib/billing/current-bill'
 
 export const PLAN_CODES = [
   'monthly_649',
@@ -164,4 +164,49 @@ export function termsOf(code: PlanCode): PlanTerms {
     billingMonths: plan.billingMonths,
     cyclePricePhp: plan.cyclePricePhp,
   }
+}
+
+/**
+ * The subscription row a paid set-up order starts with (forward only: the
+ * onboarding build inserts it when the store has none, never overwrites).
+ * The order paid the first cycle, so it is paid through the day before the
+ * next one. Null = not a subscription the lead can describe (old one-time
+ * terms, unpaid lead): the team sets it from Who to ask.
+ */
+export function subscriptionRowFromLead(
+  lead: LeadPlanInput & { status: string | null; paidAt: string | null },
+  tenantId: string,
+  nowIso: string
+): {
+  tenant_id: string
+  status: 'active'
+  plan_code: PlanCode
+  monthly_price_php: number
+  billing_months: number
+  cycle_price_php: number
+  paid_through: string
+  started_at: string
+  plan_confirmed_at: string
+  notes: string
+} | null {
+  if (lead.status !== 'paid' && lead.status !== 'live') return null
+  const terms = planForLead(lead)
+  if (!terms) return null
+  const paidDay = manilaDay(lead.paidAt ?? lead.createdAt ?? nowIso)
+  return {
+    tenant_id: tenantId,
+    status: 'active',
+    plan_code: terms.planCode,
+    monthly_price_php: terms.monthlyPricePhp,
+    billing_months: terms.billingMonths,
+    cycle_price_php: terms.cyclePricePhp,
+    paid_through: addDayKeys(addMonthKeys(paidDay, terms.billingMonths), -1),
+    started_at: lead.paidAt ?? nowIso,
+    plan_confirmed_at: nowIso,
+    notes: 'From the paid set-up order',
+  }
+}
+
+function manilaDay(iso: string): string {
+  return new Date(new Date(iso).getTime() + 8 * 3_600_000).toISOString().slice(0, 10)
 }
