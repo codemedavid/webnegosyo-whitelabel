@@ -4,8 +4,13 @@
 #
 #   .claude/skills/verify-webnegosyo/bin/launch.sh            # prints RUN_ID / EVIDENCE / STATE
 #
-# Ready = GET http://sample-demo.localhost:3100/menu returns 200 AND the HTML names "Sample Demo"
+# Ready = GET http://sample-demo.localhost:3100/menu returns 200 AND the HTML names the store (its current name)
 # (first compile under webpack takes 1-4 minutes).
+# The store renames itself in seeds and demos ("Sample Demo" → "Coffee Co."): read its CURRENT name.
+store_name() {
+  node "$(dirname "${BASH_SOURCE[0]}")/db.mjs" tenant 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).name||"")}catch{}})'
+}
+
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/../../../.." && pwd)"
@@ -44,7 +49,8 @@ fi
 
 echo "$RUN_ID" >"$STATE/run-id"
 deadline=$((SECONDS + 420))
-until body="$(curl -s -m 240 http://sample-demo.localhost:$PORT/menu)" && grep -q "Sample Demo" <<<"$body"; do
+STORE_NAME="$(store_name)"; STORE_NAME="${STORE_NAME:-Sample Demo}"
+until body="$(curl -s -m 240 http://sample-demo.localhost:$PORT/menu)" && grep -qF "$STORE_NAME" <<<"$body"; do
   if (( SECONDS > deadline )); then
     echo "launch: NOT READY after 7 min; tail of log:" >&2
     tail -30 "$STATE/server.log" >&2 || true
