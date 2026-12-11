@@ -111,3 +111,16 @@ describe('collections worklist', () => {
     expect(list.groups.flatMap((g) => g.rows).map((r) => r.tenantId)).toEqual(['mine'])
   })
 })
+
+describe('unconfirmed plan on hold', () => {
+  it('sits under Set plan (trading) or Dormant, never Ask now', () => {
+    const base = {
+      tenantId: 't9', name: 'S', slug: 's', orders30d: 12, lastOrderAt: null, paymentCount: 1, lastPaidAt: null,
+      contacts: [], pendingSubmissions: [], signupPlan: null, hasSubscriptionRow: true, collectorUserId: null,
+      collectorName: null, contactPhone: null, contactEmail: null,
+      subscription: { status: 'active', paid_through: '2026-10-02', grace_days: 3, plan_code: null, monthly_price_php: 649, billing_months: 1, cycle_price_php: null },
+    }
+    expect(buildWorklistRow(base as never, '2026-12-11T02:00:00Z').group).toBe('set_plan')
+    expect(buildWorklistRow({ ...base, orders30d: 0 } as never, '2026-12-11T02:00:00Z').group).toBe('dormant')
+  })
+})

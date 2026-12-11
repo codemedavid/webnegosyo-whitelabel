@@ -146,7 +146,11 @@ export function buildWorklistRow(input: WorklistInput, nowIso: string): Worklist
 
   let group: WorklistGroup
   if (pending.length > 0) group = 'review'
-  else if (bill.state === 'not_set_up') group = isTrading || input.signupPlan ? 'set_plan' : 'dormant'
+  // An unconfirmed plan is never chased, even once the gate holds the store:
+  // the price on file may be stale, so the team confirms the plan first.
+  else if (bill.state === 'not_set_up' || (bill.planCode === null && bill.state === 'on_hold')) {
+    group = isTrading || input.signupPlan ? 'set_plan' : 'dormant'
+  }
   else if (isOwing && promise && promise < today) group = 'missed_promise'
   else if (isOwing && promise && promise >= today && !followUpDue) group = 'promised'
   else if (isOwing) group = isDormant && !followUpDue ? 'dormant' : 'ask_now'
