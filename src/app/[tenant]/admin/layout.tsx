@@ -7,6 +7,8 @@ import type { Tenant } from '@/types/database'
 import { canAccessStoreAdmin } from '@/lib/platform-staff/permissions'
 import { toAdminShellTenant } from '@/lib/admin-shell-tenant'
 import { PrelaunchBanner } from '@/components/admin/launch/prelaunch-banner'
+import { SubscriptionBanner } from '@/components/admin/subscription/subscription-banner'
+import { Suspense } from 'react'
 import { hasStartHere } from '@/lib/onboarding/start-here-eligibility'
 
 // Authenticated, per-request, never pre-rendered at build time (see the
@@ -105,6 +107,13 @@ export default async function AdminLayout({
       }}
     >
       {tenant.is_prelaunch === true && <PrelaunchBanner tenantSlug={tenantSlug} />}
+      {/* Owner and store-wide admins only: a branch account doesn't pay the store's bill.
+          Streams in after the page so it never slows the admin down. */}
+      {role.role === 'admin' && (role.is_owner === true || !role.outlet_id) && (
+        <Suspense fallback={null}>
+          <SubscriptionBanner tenantSlug={tenantSlug} tenantId={tenant.id} />
+        </Suspense>
+      )}
       {children}
     </AdminLayoutClient>
   )
