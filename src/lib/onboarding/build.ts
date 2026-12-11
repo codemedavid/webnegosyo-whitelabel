@@ -54,6 +54,7 @@ import {
   type OnboardingAssets,
 } from './repository'
 import { EMPTY_BUILD_SUMMARY, type LaunchBuildSummary } from './summary'
+import { subscriptionRowFromLead } from '@/lib/billing/plans'
 
 type AdminClient = SupabaseClient<Database>
 
@@ -451,6 +452,33 @@ async function openStoreWhenReady(admin: AdminClient, onboardingId: string): Pro
 }
 
 /**
+ * Every paid store starts with its subscription row (plan, amount, paid
+ * through), so the owner sees the next billing date and the team sees the
+ * store in Who to ask. Inserted only when the store has none; never
+ * overwrites what the team set. Best effort: never fails the build.
+ */
+async function startSubscriptionFromLead(admin: AdminClient, tenantId: string, leadId: string): Promise<void> {
+  try {
+    const { data: lead, error } = await admin
+      .from('checkout_leads')
+      .select('status, payment_term, amount, created_at, paid_at')
+      .eq('id', leadId)
+      .maybeSingle()
+    if (error || !lead) return
+    const row = subscriptionRowFromLead(
+      { status: lead.status, paymentTerm: lead.payment_term, amount: lead.amount, createdAt: lead.created_at, paidAt: lead.paid_at },
+      tenantId,
+      new Date().toISOString()
+    )
+    if (!row) return
+    const insert = await admin.from('tenant_subscriptions').upsert(row, { onConflict: 'tenant_id', ignoreDuplicates: true })
+    if (insert.error) console.warn('[onboarding] subscription row not created', { tenantId, message: insert.error.message })
+  } catch (caught) {
+    console.warn('[onboarding] subscription row not created', { tenantId, message: caught instanceof Error ? caught.message : String(caught) })
+  }
+}
+
+/**
  * Build (or finish building) one store. Safe to call twice: the second call
  * loses the claim and returns. Never throws for a step — failures are recorded
  * on the row for the progress screen and the retry button.
@@ -467,6 +495,8 @@ export async function runOnboardingBuild(admin: AdminClient, onboardingId: strin
     answers: onboarding.answers,
     assets: onboarding.assets,
   }
+
+  await startSubscriptionFromLead(admin, onboarding.tenantId, onboarding.checkoutLeadId)
 
   let isBuildReady = false
   try {

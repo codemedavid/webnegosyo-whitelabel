@@ -28,7 +28,7 @@ VERIFY_RUN_ID=<name> .claude/skills/verify-webnegosyo/bin/launch.sh
 - Starts `PLATFORM_ROOT_DOMAIN=localhost:3100 npx next dev -p 3100` (webpack: **never `--turbopack`**, it
   refuses the symlinked `node_modules` of a worktree; never `npm run dev`, that adds `--turbopack`).
 - Records the PID in `$STATE/server.pid` (`$STATE` = `${TMPDIR}/verify-webnegosyo-3100`), log in `$STATE/server.log`.
-- **Ready** = `GET http://sample-demo.localhost:3100/menu` is 200 and names "Sample Demo" (first compile 1-4 min).
+- **Ready** = `GET http://sample-demo.localhost:3100/menu` is 200 and names the store by its CURRENT name, read with `db.mjs tenant` (it was "Sample Demo", now "Coffee Co."; first compile 1-4 min).
 - Refuses (exit 2) when :3100 is held by a process it did not start. Never drive someone else's server.
 - Prints `RUN_ID`, `EVIDENCE=test-results/verify/<run-id>`, `STATE`. Export `EVIDENCE` for the specs.
 - Prereqs: `.env.local` (Supabase URL/anon/service keys, `API_SECRET` for tracking tokens), the QA seed
@@ -90,6 +90,12 @@ admin: Orders `/admin/orders?range=all&q=QA-SEED%20<Guest>` (opens on today), or
 `#pin-landmark`, `Send my spot`; Page Designer `Templates`, `Use the Step by step template`,
 `Publish`/`Published`, tabs `Layers`/`Look`; storefront steps `ol[aria-label="Steps"] [data-part="step"]`.
 Feature recipes: [`features/README.md`](features/README.md).
+
+**Console pages** (`/superadmin/...`) use the QA platform-staff account `qa-billing@sampledemowebnegosyo.com`
+(`npx tsx scripts/seed/qa-billing-staff.ts`, idempotent; `--remove` deletes it). It holds ONLY
+`subscriptions.view` + `subscriptions.edit` (every other console page redirects it) and has no password:
+`adminSessionCookies(<email>, 'localhost')` signs it in on `http://localhost:3100`. Writes from it reach
+REAL stores' billing: only ever write on sample-demo, then delete what you wrote.
 
 ## Evidence
 

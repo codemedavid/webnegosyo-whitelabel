@@ -7,12 +7,17 @@
 #   1. tenant guard      only sample-demo may be driven (any other --tenant / VERIFY_TENANT is refused)
 #   2. server            :3100 is listening AND the listener descends from the PID launch.sh recorded
 #   3. right worktree    the listener's cwd is this repo
-#   4. host routing      sample-demo.localhost:3100/menu is 200 and names "Sample Demo" (PLATFORM_ROOT_DOMAIN=localhost:3100)
+#   4. host routing      sample-demo.localhost:3100/menu is 200 and names the store (its current name) (PLATFORM_ROOT_DOMAIN=localhost:3100)
 #   5. tenant            sample-demo resolves to one platform-backend tenant (service role)
 #   6. seed              4 QA menu items, 5 qa_* questions, 3 QA vouchers, 3 Page Designer designs enabled
 #   7. admin session     magic-link session reaches /admin/orders (not /login, not "on hold")
 #   8. subscription      paid_through (WARN when overdue: admin pages park on "on hold" until `db.mjs hold lift`)
 # Exit 0 only when every FAIL-level check passes. Writes nothing.
+# The store renames itself in seeds and demos ("Sample Demo" → "Coffee Co."): read its CURRENT name.
+store_name() {
+  node "$(dirname "${BASH_SOURCE[0]}")/db.mjs" tenant 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).name||"")}catch{}})'
+}
+
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/../../../.." && pwd)"
@@ -62,8 +67,9 @@ fi
 
 # 4. host routing
 code="$(curl -s -o "$STATE/doctor-menu.html" -w '%{http_code}' -m 240 http://sample-demo.localhost:$PORT/menu)"
-if [[ "$code" == "200" ]] && grep -q "Sample Demo" "$STATE/doctor-menu.html"; then
-  pass "routing: sample-demo.localhost:$PORT/menu 200, names Sample Demo"
+STORE_NAME="$(store_name)"; STORE_NAME="${STORE_NAME:-Sample Demo}"
+if [[ "$code" == "200" ]] && grep -qF "$STORE_NAME" "$STATE/doctor-menu.html"; then
+  pass "routing: sample-demo.localhost:$PORT/menu 200, names $STORE_NAME"
 else
   fail "routing: sample-demo.localhost:$PORT/menu → $code (is PLATFORM_ROOT_DOMAIN=localhost:$PORT?)"
 fi

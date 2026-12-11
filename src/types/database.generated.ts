@@ -9667,6 +9667,132 @@ export type Database = {
           },
         ]
       }
+      subscription_collection_contacts: {
+        Row: {
+          channel: string
+          created_at: string
+          id: string
+          next_follow_up: string | null
+          note: string | null
+          promised_on: string | null
+          staff_user_id: string | null
+          tenant_id: string
+        }
+        Insert: {
+          channel: string
+          created_at?: string
+          id?: string
+          next_follow_up?: string | null
+          note?: string | null
+          promised_on?: string | null
+          staff_user_id?: string | null
+          tenant_id: string
+        }
+        Update: {
+          channel?: string
+          created_at?: string
+          id?: string
+          next_follow_up?: string | null
+          note?: string | null
+          promised_on?: string | null
+          staff_user_id?: string | null
+          tenant_id?: string
+        }
+        Relationships: []
+      }
+      subscription_notices: {
+        Row: {
+          channel: string
+          created_at: string
+          due_day: string
+          error: string | null
+          finished_at: string | null
+          id: string
+          status: string
+          step: string
+          tenant_id: string
+        }
+        Insert: {
+          channel: string
+          created_at?: string
+          due_day: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          status?: string
+          step: string
+          tenant_id: string
+        }
+        Update: {
+          channel?: string
+          created_at?: string
+          due_day?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          status?: string
+          step?: string
+          tenant_id?: string
+        }
+        Relationships: []
+      }
+      subscription_payment_submissions: {
+        Row: {
+          amount_php: number
+          created_at: string
+          id: string
+          method: string
+          note: string | null
+          paid_on: string
+          payment_id: string | null
+          receipt_path: string | null
+          reference: string
+          reject_reason: string | null
+          review_due_at: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+          submitted_by: string | null
+          tenant_id: string
+        }
+        Insert: {
+          amount_php: number
+          created_at?: string
+          id?: string
+          method: string
+          note?: string | null
+          paid_on: string
+          payment_id?: string | null
+          receipt_path?: string | null
+          reference: string
+          reject_reason?: string | null
+          review_due_at?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          submitted_by?: string | null
+          tenant_id: string
+        }
+        Update: {
+          amount_php?: number
+          created_at?: string
+          id?: string
+          method?: string
+          note?: string | null
+          paid_on?: string
+          payment_id?: string | null
+          receipt_path?: string | null
+          reference?: string
+          reject_reason?: string | null
+          review_due_at?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          submitted_by?: string | null
+          tenant_id?: string
+        }
+        Relationships: []
+      }
       subscription_payments: {
         Row: {
           amount_php: number
@@ -10162,6 +10288,12 @@ export type Database = {
       tenant_subscriptions: {
         Row: {
           billing_anchor_date: string | null
+          billing_months: number
+          collector_user_id: string | null
+          cycle_price_php: number | null
+          plan_code: string | null
+          plan_confirmed_at: string | null
+          plan_confirmed_by: string | null
           cancelled_at: string | null
           grace_days: number
           monthly_price_php: number
@@ -10174,6 +10306,12 @@ export type Database = {
         }
         Insert: {
           billing_anchor_date?: string | null
+          billing_months?: number
+          collector_user_id?: string | null
+          cycle_price_php?: number | null
+          plan_code?: string | null
+          plan_confirmed_at?: string | null
+          plan_confirmed_by?: string | null
           cancelled_at?: string | null
           grace_days?: number
           monthly_price_php?: number
@@ -10186,6 +10324,12 @@ export type Database = {
         }
         Update: {
           billing_anchor_date?: string | null
+          billing_months?: number
+          collector_user_id?: string | null
+          cycle_price_php?: number | null
+          plan_code?: string | null
+          plan_confirmed_at?: string | null
+          plan_confirmed_by?: string | null
           cancelled_at?: string | null
           grace_days?: number
           monthly_price_php?: number

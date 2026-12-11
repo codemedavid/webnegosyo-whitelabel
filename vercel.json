@@ -24,6 +24,10 @@
     {
       "path": "/api/inventory/sweep-order-stock",
       "schedule": "*/10 * * * *"
+    },
+    {
+      "path": "/api/billing/reminders/tick",
+      "schedule": "0 1 * * *"
     }
   ]
 }

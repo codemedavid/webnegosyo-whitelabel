@@ -23,6 +23,7 @@ import { progressSummary } from "../../lib/tutorial/progress";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import { NotificationBell } from "../../components/notifications/NotificationBell";
 import { ListRow } from "../../components/ListRow";
+import { SUBSCRIPTION_ROUTE, canSeeSubscription } from "../../lib/billing/subscription-links";
 import { Icon } from "../../components/Icon";
 
 /**
@@ -59,6 +60,8 @@ export default function ManageScreen() {
   const showCashRules =
     !isDemo && !showCashDrawers && cashRulesAccess({ role, isOwner, permissions, outletId, isDemo }).canOpen;
   const showTaxSettings = canOpenTaxSettings({ role, isOwner, permissions, isDemo });
+  const impersonatedTenantId = useAuthStore((s) => s.impersonatedTenantId);
+  const showSubscription = canSeeSubscription({ isDemo, isOwner, role, outletId, impersonatedTenantId });
   const chapters = useTutorialChapters();
   const { progress: tutorialProgress } = useTutorialProgress();
   const tour = progressSummary(tutorialProgress, chapters.map((c) => c.id));
@@ -232,6 +235,15 @@ export default function ManageScreen() {
               onPress={() => router.push("/(main)/whats-new")}
               grouped
             />
+            {showSubscription ? (
+              <ListRow
+                icon="report"
+                title="Subscription"
+                subtitle="Your plan, next billing date and payments"
+                onPress={() => router.push(SUBSCRIPTION_ROUTE)}
+                grouped
+              />
+            ) : null}
             <ListRow
               icon="account"
               title="Account"
