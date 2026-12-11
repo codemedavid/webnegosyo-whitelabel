@@ -43,6 +43,7 @@ import { HomeMoneyCard } from "../../components/money/HomeMoneyCard";
 import { moneyAccess } from "../../lib/expenses/money-glance";
 import { canHomeReadNetSales, homeHeroTitle, homeSalesFigures, homeSalesQuery } from "../../lib/sales-report/home-sales";
 import { useSalesReport } from "../../lib/sales-report/use-sales-report";
+import { SubscriptionDueBanner } from "../../components/billing/SubscriptionDueBanner";
 
 const getDashboardStatsRef = "orders:getDashboardStats" as unknown as FunctionReference<"query">;
 const getDashboardStatsByPeriodRef = "orders:getDashboardStatsByPeriod" as unknown as FunctionReference<"query">;
@@ -296,6 +297,9 @@ export default function DashboardScreen() {
       >
         {/* New-order alerts (ringtone + notification) are mounted once at the
             (main) tab layout via <GlobalOrderAlerts>, so they fire on every tab. */}
+
+        {/* Owner / store-wide only; renders nothing while paid ahead. */}
+        <SubscriptionDueBanner />
 
         {isDemo && (
           <View style={styles.demoBanner}>

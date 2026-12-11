@@ -288,6 +288,8 @@ export default function MainLayout() {
           options={{ href: null, title: "Member" }}
         />
         {/* Platform "What's New" inbox + post — reached from Manage or a push. */}
+        {/* The store's own subscription (read-only) — reached from Manage, the Home banner or a reminder push. */}
+        <Tabs.Screen name="subscription" options={{ href: null, title: "Subscription" }} />
         <Tabs.Screen name="whats-new/index" options={{ href: null, title: "What's New" }} />
         <Tabs.Screen name="whats-new/[announcementId]" options={{ href: null, title: "Update" }} />
         {/* The bell's list (low / out of stock) — reached from the header bell or a push. */}

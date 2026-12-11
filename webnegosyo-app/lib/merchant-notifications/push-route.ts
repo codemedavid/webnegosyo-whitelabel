@@ -7,6 +7,7 @@
 import { announcementRouteFromPushData } from "../announcements/popup";
 import { billReminderRouteFromPushData } from "../expenses/bill-links";
 import { chatHref, ingredientHref } from "../navigation";
+import { subscriptionRouteFromPushData } from "../billing/subscription-links";
 
 export const NOTIFICATIONS_ROUTE = "/(main)/notifications" as const;
 
@@ -50,6 +51,7 @@ export function routeFromPushData(data: unknown): string | null {
     chatAlertRouteFromPushData(data) ??
     stockAlertRouteFromPushData(data) ??
     cashAlertRouteFromPushData(data) ??
-    billReminderRouteFromPushData(data)
+    billReminderRouteFromPushData(data) ??
+    subscriptionRouteFromPushData(data)
   );
 }
