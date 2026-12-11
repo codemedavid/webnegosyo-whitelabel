@@ -137,7 +137,7 @@ export default async function SubscriptionPage({ params }: { params: Promise<{ t
           <dl className="grid grid-cols-2 gap-4 text-sm">
             <div>
               <dt className="text-neutral-500">Plan</dt>
-              <dd className="font-semibold text-neutral-900">{bill.planLabel}</dd>
+              <dd className="font-semibold text-neutral-900">{bill.planLabel ?? <span className="font-normal text-neutral-500">Being confirmed by our team</span>}</dd>
             </div>
             <div>
               <dt className="text-neutral-500">{bill.billingMonths > 1 ? `Every ${bill.billingMonths} months` : 'Each month'}</dt>

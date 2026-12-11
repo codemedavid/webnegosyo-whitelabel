@@ -28,7 +28,7 @@ describe('current bill', () => {
   })
 
   it('does not chase a store whose plan the team has not confirmed', () => {
-    const bill = resolveCurrentBill({ ...monthly1499, plan_code: null, paid_through: '2026-08-30' }, '2026-12-11')
+    const bill = resolveCurrentBill({ ...monthly1499, plan_code: null, paid_through: '2026-12-09' }, '2026-12-11') // late 1 day, before the hold
     expect(bill.state).toBe('not_set_up')
     expect(bill.amountDuePhp).toBe(0)
     expect(reminderStepFor(bill)).toBeNull()
@@ -107,5 +107,18 @@ describe('plans', () => {
     expect(planForLead({ paymentTerm: 'six_month_full', amount: 5499, createdAt: '2026-11-05T02:00:00Z' })).toMatchObject({ billingMonths: 6 })
     expect(planForLead({ paymentTerm: 'six_month_installment', amount: 999 })).toMatchObject({ planCode: 'six_month_installment', billingMonths: 1, cyclePricePhp: 999 })
     expect(planForLead({ paymentTerm: 'full_payment', amount: 3899 })).toBeNull()
+  })
+})
+
+describe('unconfirmed plan', () => {
+  const sub = { status: 'active', paid_through: '2026-10-02', grace_days: 3, plan_code: null, monthly_price_php: 649, billing_months: 1, cycle_price_php: null }
+  it('says on hold once the gate holds the store, but never reminds', () => {
+    const bill = resolveCurrentBill(sub, '2026-12-11')
+    expect(bill).toMatchObject({ state: 'on_hold', billsOwed: 3, amountDuePhp: 1947 })
+    expect(reminderStepFor(bill)).toBeNull()
+    expect(reminderStepFor(resolveCurrentBill(sub, '2026-10-10'))).toBeNull()
+  })
+  it('stays quiet (not set up) before the hold day', () => {
+    expect(resolveCurrentBill(sub, '2026-10-04').state).toBe('not_set_up')
   })
 })

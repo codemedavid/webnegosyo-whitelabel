@@ -60,7 +60,7 @@ export default function SubscriptionScreen() {
                 </Text>
               ) : (
                 <>
-                  <Row label="Plan" value={bill.planLabel ?? "—"} />
+                  <Row label="Plan" value={bill.planLabel ?? "Being confirmed"} />
                   <Row
                     label={bill.billingMonths > 1 ? `Every ${bill.billingMonths} months` : "Each month"}
                     value={bill.state === "free" ? "Free" : formatPeso(bill.cyclePricePhp)}

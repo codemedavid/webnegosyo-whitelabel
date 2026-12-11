@@ -195,8 +195,15 @@ export function resolveCurrentBill(
   if (status === 'cancelled') return { ...base, state: 'cancelled' }
   if (status === 'paused') return { ...base, state: 'paused' }
   if (planCode === 'free') return { ...base, state: 'free', cyclePricePhp: 0 }
-  // Unconfirmed plans and stores with no date are never chased.
-  if (!planCode || !dueDayKey || !holdDayKey) return base
+  if (!dueDayKey || !holdDayKey) return base
+  // An unconfirmed plan is never chased (no due-soon, late or reminders), but
+  // once the gate has put the store on hold the page must say so: the owner
+  // was just redirected here, "we are setting up" would be untrue.
+  if (!planCode) {
+    if (todayKey < holdDayKey) return base
+    const billsOwed = countBillsStarted(dueDayKey, billingMonths, todayKey)
+    return { ...base, state: 'on_hold', daysLate: daysFrom(dueDayKey, todayKey), billsOwed, amountDuePhp: billsOwed * cyclePricePhp }
+  }
 
   if (todayKey < dueDayKey) {
     const daysUntilDue = daysFrom(todayKey, dueDayKey)
@@ -229,7 +236,7 @@ export type ReminderStep = 'd-7' | 'd-3' | 'd0' | 'late3' | 'late7'
  * review (they told us they paid: we check, we don't nag).
  */
 export function reminderStepFor(bill: CurrentBill): ReminderStep | null {
-  if (bill.receiptUnderReview) return null
+  if (bill.receiptUnderReview || !bill.planCode) return null
   if (bill.state === 'due_soon') {
     if (bill.daysUntilDue === 7) return 'd-7'
     if (bill.daysUntilDue === 3) return 'd-3'
