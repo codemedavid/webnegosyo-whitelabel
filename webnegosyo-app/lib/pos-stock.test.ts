@@ -1,4 +1,4 @@
-import { buildPosStockItems } from "./pos-stock";
+import { buildPosStockItems, withPosInventorySelections } from "./pos-stock";
 import { addLine, type PosCartLine } from "./pos-cart";
 
 const largeLatte = {
@@ -144,5 +144,41 @@ describe("add-on portions", () => {
       selections: [{ groupId: "g", groupName: "g", optionId: "o", optionName: "o", priceModifier: 0, portions: 500 }],
     };
     expect(buildPosStockItems(addLine([], line))[0].addonQuantities).toEqual({ o: 99 });
+  });
+});
+
+describe("withPosInventorySelections", () => {
+  it("writes _inventory_selections when any line has optionIds or addonIds, preserving other fields", () => {
+    const stockItems = buildPosStockItems(addLine([], largeLatte));
+    const input = {
+      _outlet_id: "branch-1",
+      pos: { cashTendered: 500 },
+    };
+
+    const result = withPosInventorySelections(input, stockItems);
+
+    expect(result).toEqual({
+      _outlet_id: "branch-1",
+      pos: { cashTendered: 500 },
+      _inventory_selections: {
+        version: 1,
+        items: stockItems,
+      },
+    });
+    expect(input).not.toHaveProperty("_inventory_selections");
+  });
+
+  it("strips any pre-existing _inventory_selections when cart has only base items", () => {
+    const stockItems = buildPosStockItems(addLine([], plainCroissant));
+    const input = {
+      _outlet_id: "branch-1",
+      _inventory_selections: { version: 1, items: [{ menuItemId: "stale", quantity: 1, optionIds: ["x"] }] },
+    };
+
+    const result = withPosInventorySelections(input, stockItems);
+
+    expect(result).toEqual({ _outlet_id: "branch-1" });
+    expect(result).not.toHaveProperty("_inventory_selections");
+    expect(input).toHaveProperty("_inventory_selections");
   });
 });

@@ -75,3 +75,20 @@ export function buildPosStockItems(cart: readonly PosCartLine[]): PosStockItem[]
     };
   });
 }
+
+/**
+ * Persist option/add-on IDs inside `customerData._inventory_selections` so
+ * server-side sweeps and order-line evidence reads have the same selection
+ * snapshot as web checkout and scanned QR orders.
+ */
+export function withPosInventorySelections(
+  customerData: Record<string, unknown> | undefined,
+  stockItems: readonly PosStockItem[],
+): Record<string, unknown> {
+  const data: Record<string, unknown> = { ...(customerData ?? {}) };
+  delete data._inventory_selections;
+  if (!stockItems.some((item) => item.optionIds.length > 0 || (item.addonIds?.length ?? 0) > 0)) {
+    return data;
+  }
+  return { ...data, _inventory_selections: { version: 1 as const, items: stockItems } };
+}
