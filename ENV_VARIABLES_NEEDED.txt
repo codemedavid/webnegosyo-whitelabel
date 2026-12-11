@@ -209,3 +209,9 @@ STORAGE_UPLOAD_PROVIDER=imagekit                     # "r2" sends NEW uploads to
 # ---- Facebook Login for Business + scheduled jobs ------------------------------
 FACEBOOK_LOGIN_CONFIG_ID=                            # Login for Business configuration id (replaces `scope`, #97)
 CRON_SECRET=                                         # Bearer secret Vercel cron sends (SMS automations tick, inventory order-stock sweep)
+
+# Subscription reminders (docs/plans/2026-12-11-subscriptions-everyone-can-see.md)
+BILLING_REMINDERS_ENABLED=                           # 'true' turns the daily reminder cron on (/api/billing/reminders/tick). Leave unset until plans are confirmed.
+RESEND_API_KEY=                                      # Resend API key for billing emails; unset = emails are skipped, push still goes
+BILLING_EMAIL_FROM=                                  # e.g. "WebNegosyo Billing <billing@webnegosyo.com>" (domain verified in Resend: SPF + DKIM)
+BILLING_EMAIL_REPLY_TO=                              # optional reply-to address
