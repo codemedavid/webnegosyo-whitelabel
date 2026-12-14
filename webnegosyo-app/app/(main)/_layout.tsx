@@ -20,9 +20,14 @@ import { ExpenseUndoHost } from "../../components/expenses/ExpenseUndoHost";
 import { BillReminderSync } from "../../components/expenses/BillReminderSync";
 import { ImpersonationBanner } from "../../components/ImpersonationBanner";
 import { BranchContextBar } from "../../components/BranchContextBar";
+import { SubscriptionBanner } from "../../components/SubscriptionBanner";
+import { AccessLockedScreen } from "../../components/AccessLockedScreen";
 import { WhatsNewPopup } from "../../components/WhatsNewPopup";
 import { TutorialWelcomePopup } from "../../components/tutorial/TutorialWelcomePopup";
 import { useBranchLanding } from "../../lib/use-branch-landing";
+import { useAccountAccessGuard } from "../../lib/use-account-access-guard";
+import { SubscriptionReminderSync } from "../../lib/subscription-reminder";
+import { resolveMerchantBlockReason } from "../../lib/subscription";
 import { OwlLauncher } from "../../components/assistant/OwlLauncher";
 import { useStockAlertPushRefresh } from "../../lib/merchant-notifications/use-merchant-notifications";
 import { canReadOrders } from "../../lib/staff-permissions";
@@ -68,6 +73,12 @@ export default function MainLayout() {
   // context rules validate selections against.
   useBranchLanding();
   useStockAlertPushRefresh();
+  const { refreshAccess } = useAccountAccessGuard();
+
+  const isSuperadmin = useAuthStore((s) => s.isSuperadmin);
+  const isDemo = useAuthStore((s) => s.isDemo);
+  const tenantIsActive = useAuthStore((s) => s.tenantIsActive);
+  const subscription = useAuthStore((s) => s.subscription);
 
   const ctx = useTabVisibilityContext();
   const show = (tab: string) => (isTabOnBar(tab, ctx) ? undefined : null);
@@ -78,6 +89,17 @@ export default function MainLayout() {
   // that was too tall on Android and too short on some iPhones.
   const insets = useSafeAreaInsets();
   const tabBarHeight = TAB_BAR_CONTENT_HEIGHT + Math.max(insets.bottom, spacing.sm);
+
+  // Hard gate: if this merchant's store is inactive or their subscription is
+  // paused/expired, replace the entire tab tree (including POS) with the
+  // locked screen so no sales or admin actions can proceed.
+  const blockReason = resolveMerchantBlockReason(
+    { isSuperadmin, isDemo, tenantIsActive, subscription },
+    new Date().toISOString()
+  );
+  if (blockReason !== null) {
+    return <AccessLockedScreen reason={blockReason} onRefresh={refreshAccess} />;
+  }
 
   return (
     <>
@@ -98,10 +120,14 @@ export default function MainLayout() {
       <ExpenseSync />
       {/* Keeps the owner's morning bill reminders in line with Bills to pay. */}
       <BillReminderSync />
+      {/* Fires a daily local reminder when the store's subscription is ending soon. */}
+      <SubscriptionReminderSync />
       {/* The Undo bar after an expense save, on whatever screen the sheet closed onto. */}
       <ExpenseUndoHost />
       {/* Renders only while a superadmin is viewing another store. */}
       <ImpersonationBanner />
+      {/* Warns the merchant when their subscription is ending soon or in grace. */}
+      <SubscriptionBanner />
       {/* Renders only when the visible orders are one branch's, not the store's. */}
       <BranchContextBar />
       {/* Greets a signed-in merchant with the newest unread platform post. */}
@@ -249,6 +275,7 @@ export default function MainLayout() {
           options={{ href: null, title: "Receipt", tabBarStyle: { display: "none" } }}
         />
         <Tabs.Screen name="account" options={{ href: null, title: "Account" }} />
+        <Tabs.Screen name="subscription" options={{ href: null, title: "Subscription" }} />
         <Tabs.Screen name="team" options={{ href: null, title: "Team" }} />
         {/* One person's own Store activity — pushed from Account or the Drawer. */}
         <Tabs.Screen name="my-activity" options={{ href: null, title: "Your activity" }} />

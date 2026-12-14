@@ -58,3 +58,21 @@ export const getRequestSubscription = cache(async (tenantId: string) => {
   const supabase = await createClient()
   return fetchSubscription(supabase, tenantId)
 })
+
+/**
+ * Whether the tenant is active, read once per request.
+ *
+ * Fails open (true) on query error so a transient DB issue does not lock out
+ * active stores, and returns false when `tenants.is_active` is explicitly false.
+ */
+export const getRequestTenantActive = cache(async (tenantId: string): Promise<boolean> => {
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('tenants')
+    .select('is_active')
+    .eq('id', tenantId)
+    .maybeSingle()
+
+  if (error || !data) return true
+  return (data as { is_active?: boolean | null }).is_active !== false
+})

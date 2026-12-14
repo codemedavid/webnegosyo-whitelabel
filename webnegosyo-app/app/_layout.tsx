@@ -23,6 +23,7 @@ import {
   type TenantRow,
   TENANT_SESSION_SELECT,
 } from "../lib/session-resolve";
+import { SUBSCRIPTION_SELECT, type TenantSubscriptionRow } from "../lib/subscription";
 import { usePrinterStore } from "../stores/printer-store";
 import { useRegisterSettingsStore } from "../stores/register-settings-store";
 import { supabase } from "../lib/supabase";
@@ -232,16 +233,26 @@ function useAuthInit() {
         // A superadmin owns no tenant (tenant_id is NULL), so skip the lookup —
         // querying by a null id would miss and read as a failed sign-in.
         let tenant: TenantRow | null = null;
+        let subscription: TenantSubscriptionRow | null = null;
         if (needsTenantLookup(appUser)) {
-          const tenantLookup = classifyLookup<TenantRow>(
-            await supabase
+          const [tenantRes, subRes] = await Promise.all([
+            supabase
               .from("tenants")
               .select(TENANT_SESSION_SELECT)
               .eq("id", appUser.tenant_id)
-              .single()
-          );
+              .single(),
+            supabase
+              .from("tenant_subscriptions")
+              .select(SUBSCRIPTION_SELECT)
+              .eq("tenant_id", appUser.tenant_id)
+              .maybeSingle(),
+          ]);
+          const tenantLookup = classifyLookup<TenantRow>(tenantRes);
           if (tenantLookup.kind === "unreachable") return unreachable(tenantLookup.message, userId);
           tenant = tenantLookup.kind === "row" ? tenantLookup.row : null;
+          if (!subRes.error) {
+            subscription = (subRes.data as TenantSubscriptionRow | null) ?? null;
+          }
         }
 
         // Branch-confined accounts carry their branch onto the session; the
@@ -254,7 +265,7 @@ function useAuthInit() {
           if (outletLookup.kind === "unreachable") return unreachable(outletLookup.message, userId);
           outlet = outletLookup.kind === "row" ? outletLookup.row : null;
         }
-        const session = resolveSession(userId, appUser, tenant, outlet);
+        const session = resolveSession(userId, appUser, tenant, outlet, subscription);
 
         if (session.mode === "denied" || !session.auth) {
           signedOut();

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { OrderBackend } from "../lib/order-backend";
+import type { TenantSubscriptionRow } from "../lib/subscription";
 
 interface AuthState {
   userId: string | null;
@@ -20,6 +21,10 @@ interface AuthState {
   loyaltyEnabled: boolean;
   /** The Owl assistant is on for this store. Unknown reads as OFF. */
   assistantEnabled: boolean;
+  /** Whether the tenant account is active (`tenants.is_active !== false`). */
+  tenantIsActive: boolean;
+  /** Current store's `tenant_subscriptions` row, or null when unbilled/superadmin. */
+  subscription: TenantSubscriptionRow | null;
   /**
    * The tenant's saved receipt layout (preset name or custom block stack),
    * passed through unvalidated; `lib/receipt-print.ts` shape-checks at print.
@@ -84,6 +89,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   customerHubEnabled: false,
   loyaltyEnabled: false,
   assistantEnabled: false,
+  tenantIsActive: true,
+  subscription: null,
   receiptLayout: null,
   receiptLogoUrl: null,
   isLoading: true,
@@ -112,6 +119,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       customerHubEnabled: false,
       loyaltyEnabled: false,
       assistantEnabled: false,
+      tenantIsActive: true,
+      subscription: null,
       receiptLayout: null,
       receiptLogoUrl: null,
       isLoading: false,

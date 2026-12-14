@@ -10,6 +10,7 @@
 
 import { resolveOrderBackend, type OrderBackend } from "./order-backend";
 import { isCustomerHubOn } from "./customer-hub/availability";
+import type { TenantSubscriptionRow } from "./subscription";
 
 /** Where each session mode lands after sign-in. */
 export const MERCHANT_LANDING_HREF = "/(main)/dashboard";
@@ -50,13 +51,15 @@ export interface OutletRow {
  * call sites to this constant.
  */
 export const TENANT_SESSION_SELECT =
-  "id, slug, name, convex_deployment_url, convex_schema_version, order_backend, receipt_layout, logo_url, customer_hub_enabled, loyalty_enabled, assistant_enabled";
+  "id, slug, name, is_active, convex_deployment_url, convex_schema_version, order_backend, receipt_layout, logo_url, customer_hub_enabled, loyalty_enabled, assistant_enabled";
 
 /** Shape of the `tenants` row the app selects. */
 export interface TenantRow {
   id: string;
   slug: string;
   name: string;
+  /** Whether the store account itself is active (superadmin switch). */
+  is_active?: boolean | null;
   convex_deployment_url: string | null;
   /** The Convex bundle this tenant is running, when it has been recorded. */
   convex_schema_version?: number | null;
@@ -115,6 +118,10 @@ export interface SessionAuthPatch {
   loyaltyEnabled: boolean;
   /** The Owl assistant is on for this store. Unknown reads as OFF. */
   assistantEnabled: boolean;
+  /** Whether the store is active (`tenants.is_active !== false`). */
+  tenantIsActive: boolean;
+  /** Latest known `tenant_subscriptions` row for this store, or null. */
+  subscription: TenantSubscriptionRow | null;
   isLoading: false;
   isAuthenticated: true;
   isSuperadmin: boolean;
@@ -188,7 +195,8 @@ export function resolveSession(
   userId: string,
   appUser: AppUserRow | null,
   tenant: TenantRow | null,
-  outlet?: OutletRow | null
+  outlet?: OutletRow | null,
+  subscription?: TenantSubscriptionRow | null
 ): SessionResult {
   if (!appUser) return { mode: "denied", reason: DENIED_NOT_ADMIN };
 
@@ -214,6 +222,8 @@ export function resolveSession(
         customerHubEnabled: false,
         loyaltyEnabled: false,
         assistantEnabled: false,
+        tenantIsActive: true,
+        subscription: null,
         isLoading: false,
         isAuthenticated: true,
         isSuperadmin: true,
@@ -235,10 +245,9 @@ export function resolveSession(
 
   if (!tenant) return { mode: "denied", reason: DENIED_NO_TENANT };
 
-  // No billing check here, deliberately. The subscription pause is enforced on
-  // the web admin only: an owner deals with money there, while this app is what
-  // their staff run a shift on. Locking a register mid-service over an unpaid
-  // invoice costs the merchant trade the invoice was never worth.
+  // Carry `is_active` and the subscription row onto the session so the main
+  // layout can immediately block inactive or paused/lapsed accounts (including
+  // POS) while still showing the merchant their billing status and a retry/sign-out.
   return {
     mode: "merchant",
     landingHref: MERCHANT_LANDING_HREF,
@@ -255,6 +264,8 @@ export function resolveSession(
       customerHubEnabled: isCustomerHubOn(tenant),
       loyaltyEnabled: tenant.loyalty_enabled === true,
       assistantEnabled: tenant.assistant_enabled === true,
+      tenantIsActive: tenant.is_active !== false,
+      subscription: subscription ?? null,
       isLoading: false,
       isAuthenticated: true,
       isSuperadmin: false,

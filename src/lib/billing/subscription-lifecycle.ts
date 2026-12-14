@@ -148,3 +148,32 @@ export async function setBillingAnchor(
   // has just joined and has no subscription row yet.
   await store.upsertSubscription(tenantId, { billing_anchor_date: input.anchorDate })
 }
+
+export interface MonthlyPriceInput extends LifecycleInput {
+  /** Custom monthly subscription price in PHP (>= 0). */
+  monthlyPricePhp: number
+}
+
+/**
+ * Sets a tenant's custom monthly subscription price.
+ *
+ * Like `setBillingAnchor`, this grants no access and takes none away: it only
+ * updates `monthly_price_php` so negotiated or custom per-tenant rates flow
+ * into collections totals, payment dialogs, and merchant billing screens.
+ */
+export async function setMonthlyPrice(
+  store: SubscriptionStore,
+  input: MonthlyPriceInput
+): Promise<void> {
+  const tenantId = requireTenantId(input)
+
+  if (typeof input.monthlyPricePhp !== 'number' || !Number.isFinite(input.monthlyPricePhp)) {
+    throw new Error('Monthly price must be a valid number')
+  }
+  if (input.monthlyPricePhp < 0) {
+    throw new Error('Monthly price cannot be negative')
+  }
+
+  const normalized = Math.round(input.monthlyPricePhp * 100) / 100
+  await store.upsertSubscription(tenantId, { monthly_price_php: normalized })
+}

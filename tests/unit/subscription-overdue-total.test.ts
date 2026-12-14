@@ -18,6 +18,7 @@ const rosterRow = (overrides: Partial<RosterRow> = {}): RosterRow => ({
   tenantId: 't1',
   name: 'Cafe One',
   slug: 'cafe-one',
+  isActive: true,
   state: 'active',
   isBlocked: false,
   daysOverdue: 0,

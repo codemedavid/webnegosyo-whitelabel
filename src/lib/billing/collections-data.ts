@@ -24,6 +24,7 @@ export interface RosterTenantShape {
   id: string
   name: string
   slug: string
+  is_active?: boolean | null
   created_at: string | null
 }
 
@@ -51,6 +52,7 @@ export function toRosterInputs(
       tenantId: tenant.id,
       name: tenant.name,
       slug: tenant.slug,
+      isActive: tenant.is_active ?? true,
       status: subscription?.status ?? null,
       paidThrough: subscription?.paid_through ?? null,
       graceDays: subscription?.grace_days ?? null,

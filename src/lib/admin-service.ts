@@ -15,7 +15,11 @@ import {
   hasPermission,
   type StaffPermissionKey,
 } from '@/lib/staff-permissions'
-import { getRequestCaller, getRequestSubscription } from '@/lib/auth/request-caller'
+import {
+  getRequestCaller,
+  getRequestSubscription,
+  getRequestTenantActive,
+} from '@/lib/auth/request-caller'
 import { canManageBranchStaff } from '@/lib/outlets/branch-scope'
 import { canAccessStoreAdmin, type PlatformAction } from '@/lib/platform-staff/permissions'
 import { assertSubscriptionActive } from '@/lib/billing/subscription-gate'
@@ -255,6 +259,15 @@ export async function verifyTenantAdmin(tenantId: string, action: PlatformAction
 
   if (!canAccessStoreAdmin(userRole, tenantId, action)) {
     throw new Error('Unauthorized: Not admin of this tenant')
+  }
+
+  // Enforce tenant active switch for merchant callers (superadmin and platform
+  // staff remain exempt so they can inspect or reactivate the store).
+  if (userRole.role !== 'superadmin' && userRole.role !== 'platform_staff') {
+    const isActive = await getRequestTenantActive(tenantId)
+    if (!isActive) {
+      throw new Error('This store account is currently inactive. Please contact support.')
+    }
   }
 
   // The subscription boundary, and the reason it lives HERE rather than in each

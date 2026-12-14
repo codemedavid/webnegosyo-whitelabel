@@ -3,10 +3,12 @@ import { AdminLayoutClient } from '@/components/admin/admin-layout-client'
 import { getCachedTenantBySlug, getCachedCurrentUserRole } from '@/lib/cache'
 import { getRequestSubscription } from '@/lib/auth/request-caller'
 import { resolveSubscriptionAccess } from '@/lib/billing/subscription-status'
+import { MONTHLY_PRICE_PHP } from '@/lib/billing/plan'
 import type { Tenant } from '@/types/database'
 import { canAccessStoreAdmin } from '@/lib/platform-staff/permissions'
 import { toAdminShellTenant } from '@/lib/admin-shell-tenant'
 import { PrelaunchBanner } from '@/components/admin/launch/prelaunch-banner'
+import { SubscriptionExpiryBanner } from '@/components/admin/subscription-expiry-banner'
 import { hasStartHere } from '@/lib/onboarding/start-here-eligibility'
 
 // Authenticated, per-request, never pre-rendered at build time (see the
@@ -82,8 +84,11 @@ export default async function AdminLayout({
   // This is the UX half only. The boundary is `assertSubscriptionActive` inside
   // the server actions: a redirect here is a rendering decision and does not
   // stop a POST aimed straight at an action.
+  const subscriptionAccess = resolveSubscriptionAccess(subscription, new Date().toISOString())
+  const monthlyPricePhp = subscription?.monthly_price_php ?? MONTHLY_PRICE_PHP
+
   if (role.role !== 'superadmin' && role.role !== 'platform_staff') {
-    if (resolveSubscriptionAccess(subscription, new Date().toISOString()).isBlocked) {
+    if (subscriptionAccess.isBlocked) {
       // Deliberately OUTSIDE the admin tree. A paused screen rendered under
       // this same layout would be redirected to itself, forever.
       redirect(`/${tenantSlug}/subscription`)
@@ -104,6 +109,13 @@ export default async function AdminLayout({
         outlet_id: role.outlet_id ?? null,
       }}
     >
+      {role.role !== 'superadmin' && role.role !== 'platform_staff' && (
+        <SubscriptionExpiryBanner
+          tenantSlug={tenantSlug}
+          access={subscriptionAccess}
+          monthlyPricePhp={monthlyPricePhp}
+        />
+      )}
       {tenant.is_prelaunch === true && <PrelaunchBanner tenantSlug={tenantSlug} />}
       {children}
     </AdminLayoutClient>

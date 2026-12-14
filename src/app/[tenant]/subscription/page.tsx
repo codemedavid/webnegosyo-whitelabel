@@ -47,6 +47,7 @@ export default async function SubscriptionPage({
   const supabase = await createClient()
   const subscription = await fetchSubscription(supabase, tenant.id)
   const billingAnchor = subscription?.billing_anchor_date ?? null
+  const monthlyPricePhp = subscription?.monthly_price_php ?? MONTHLY_PRICE_PHP
   const access = resolveSubscriptionAccess(subscription, new Date().toISOString())
 
   return (
@@ -62,14 +63,18 @@ export default async function SubscriptionPage({
 
         <p className="mt-3 text-sm leading-6 text-neutral-600">
           {access.isBlocked
-            ? `${tenant.name}'s admin tools are paused while the monthly subscription is unpaid.`
-            : `${tenant.name} is paid up. Nothing to do here.`}
+            ? `${tenant.name}'s admin and POS tools are paused while the monthly subscription is unpaid or on hold.`
+            : access.state === 'grace'
+              ? `${tenant.name}'s monthly subscription is overdue. Please settle your payment soon to avoid losing access to Admin and POS.`
+              : `${tenant.name} is paid up. Nothing to do here.`}
         </p>
 
         <dl className="mt-6 grid grid-cols-2 gap-4 rounded-xl bg-neutral-50 p-4 text-sm">
           <div>
             <dt className="text-neutral-500">Monthly</dt>
-            <dd className="font-semibold text-neutral-900">₱{MONTHLY_PRICE_PHP}</dd>
+            <dd className="font-semibold text-neutral-900">
+              ₱{monthlyPricePhp.toLocaleString('en-PH')}
+            </dd>
           </div>
           <div>
             <dt className="text-neutral-500">Paid through</dt>
@@ -103,7 +108,7 @@ export default async function SubscriptionPage({
           <p className="text-sm font-semibold text-emerald-900">Your store is still open</p>
           <p className="mt-1 text-sm leading-6 text-emerald-800">
             Customers can browse your menu and place orders as normal. Only the admin
-            tools are paused.
+            and POS tools are paused.
           </p>
         </div>
 

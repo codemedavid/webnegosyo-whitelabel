@@ -23,6 +23,9 @@ import {
   fetchAppUserScope,
   type AppUserScopeRow,
 } from '@/lib/queries/fetch-app-user-scope'
+import { SUBSCRIPTION_SELECT } from '@/lib/billing/subscription-repository'
+import { resolveSubscriptionAccess, type SubscriptionRecord } from '@/lib/billing/subscription-status'
+import { SUBSCRIPTION_PAUSED_MESSAGE } from '@/lib/billing/subscription-gate'
 
 /** Same budget as the cookie server client: a request-path query that gives up. */
 export const BEARER_QUERY_TIMEOUT_MS = 10_000
@@ -43,9 +46,12 @@ export interface BearerRefusal {
 
 export type BearerCallerResult = BearerCaller | BearerRefusal
 
-function refuse(status: 401 | 403): BearerRefusal {
-  const error = status === 401 ? 'Unauthorized' : 'Forbidden'
-  return { ok: false, response: NextResponse.json({ error }, { status }) }
+function refuse(status: 401 | 403, message?: string, code?: string): BearerRefusal {
+  const error = message ?? (status === 401 ? 'Unauthorized' : 'Forbidden')
+  return {
+    ok: false,
+    response: NextResponse.json(code ? { error, code } : { error }, { status }),
+  }
 }
 
 /** A Supabase client carrying the request's Authorization header, or null when it has none. */
@@ -89,5 +95,44 @@ export async function requireBearerStoreCaller(
   const caller = await authenticateBearer(request)
   if (!caller.ok) return caller
   if (!canAccessStoreAdmin(caller.appUser, tenantId, action)) return refuse(403)
+
+  // Superadmins and platform staff remain exempt so they can inspect or
+  // reinstate a paused or inactive store.
+  const role = caller.appUser?.role
+  if (
+    role !== 'superadmin' &&
+    role !== 'platform_staff' &&
+    typeof caller.supabase.from === 'function'
+  ) {
+    const [{ data: tenantRow }, { data: subRow }] = await Promise.all([
+      caller.supabase
+        .from('tenants')
+        .select('is_active')
+        .eq('id', tenantId)
+        .maybeSingle(),
+      caller.supabase
+        .from('tenant_subscriptions')
+        .select(SUBSCRIPTION_SELECT)
+        .eq('tenant_id', tenantId)
+        .maybeSingle(),
+    ])
+
+    if (tenantRow && tenantRow.is_active === false) {
+      return refuse(
+        403,
+        'This store account is currently inactive. Please contact support.',
+        'TENANT_INACTIVE',
+      )
+    }
+
+    const access = resolveSubscriptionAccess(
+      (subRow as SubscriptionRecord | null) ?? null,
+      new Date().toISOString(),
+    )
+    if (access.isBlocked) {
+      return refuse(403, SUBSCRIPTION_PAUSED_MESSAGE, 'SUBSCRIPTION_PAUSED')
+    }
+  }
+
   return caller
 }

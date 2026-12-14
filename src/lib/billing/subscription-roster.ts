@@ -21,6 +21,8 @@ export interface RosterInput {
   tenantId: string
   name: string
   slug: string
+  /** Whether the tenant store itself is active (`tenants.is_active`). Defaults to true when omitted. */
+  isActive?: boolean | null
   status?: string | null
   paidThrough?: string | null
   graceDays?: number | null
@@ -35,6 +37,7 @@ export interface RosterRow {
   tenantId: string
   name: string
   slug: string
+  isActive: boolean
   state: SubscriptionState
   isBlocked: boolean
   daysOverdue: number
@@ -156,6 +159,7 @@ function toRow(input: RosterInput, nowIso: string): RosterRow {
     tenantId: input.tenantId,
     name: input.name,
     slug: input.slug,
+    isActive: input.isActive !== false,
     state: access.state,
     isBlocked: access.isBlocked,
     daysOverdue: access.daysOverdue,

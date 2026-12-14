@@ -33,6 +33,8 @@ const merchant: SessionAuthPatch = {
   customerHubEnabled: false,
   loyaltyEnabled: false,
   assistantEnabled: false,
+  tenantIsActive: true,
+  subscription: null,
   isLoading: false,
   isAuthenticated: true,
   isSuperadmin: false,

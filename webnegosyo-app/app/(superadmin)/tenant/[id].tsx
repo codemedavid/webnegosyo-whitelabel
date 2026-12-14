@@ -25,6 +25,14 @@ import {
   type TenantFormValues,
 } from "../../../lib/tenant-form";
 import { tenantStatusTone } from "../../../lib/superadmin-ui";
+import {
+  DEFAULT_MONTHLY_PRICE_PHP,
+  formatPeso,
+  formatSubscriptionDay,
+  resolveSubscriptionAccess,
+  SUBSCRIPTION_SELECT,
+  type TenantSubscriptionRow,
+} from "../../../lib/subscription";
 import { logoUpdatePayload } from "../../../lib/tenant-logo";
 import { pickLogoImage } from "../../../lib/image-picker";
 import { uploadTenantLogo } from "../../../lib/product-image-upload";
@@ -126,6 +134,9 @@ export default function TenantEditorScreen() {
   // would leave an orphaned ImageKit file if the superadmin backed out.
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [isLogoBusy, setIsLogoBusy] = useState(false);
+  const [subscription, setSubscription] = useState<TenantSubscriptionRow | null>(null);
+  const [priceInput, setPriceInput] = useState<string>(String(DEFAULT_MONTHLY_PRICE_PHP));
+  const [isSubBusy, setIsSubBusy] = useState(false);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase
@@ -145,11 +156,27 @@ export default function TenantEditorScreen() {
     setValues(toFormValues(row));
     setLogoUrl(row.logo_url ?? null);
 
-    const { data: staffRows } = await supabase
-      .from("app_users")
-      .select("user_id, role, is_owner")
-      .eq("tenant_id", id);
+    const [{ data: staffRows }, { data: subRow }] = await Promise.all([
+      supabase
+        .from("app_users")
+        .select("user_id, role, is_owner")
+        .eq("tenant_id", id),
+      supabase
+        .from("tenant_subscriptions")
+        .select(SUBSCRIPTION_SELECT)
+        .eq("tenant_id", id)
+        .maybeSingle(),
+    ]);
     setStaff((staffRows ?? []) as StaffRow[]);
+    const nextSub = (subRow as TenantSubscriptionRow | null) ?? null;
+    setSubscription(nextSub);
+    setPriceInput(
+      String(
+        typeof nextSub?.monthly_price_php === "number"
+          ? nextSub.monthly_price_php
+          : DEFAULT_MONTHLY_PRICE_PHP
+      )
+    );
   }, [id]);
 
   useEffect(() => {
@@ -247,6 +274,70 @@ export default function TenantEditorScreen() {
     ]);
   };
 
+  const handleSaveMonthlyPrice = async () => {
+    const parsed = Number(priceInput);
+    if (priceInput.trim() === "" || !Number.isFinite(parsed) || parsed < 0) {
+      Alert.alert("Invalid amount", "Enter a valid monthly amount (0 or higher).");
+      return;
+    }
+    const normalized = Math.round(parsed * 100) / 100;
+    setIsSubBusy(true);
+    const { error } = await supabase
+      .from("tenant_subscriptions")
+      .upsert(
+        {
+          tenant_id: id,
+          monthly_price_php: normalized,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "tenant_id" }
+      );
+    setIsSubBusy(false);
+    if (error) {
+      Alert.alert("Save failed", error.message);
+      return;
+    }
+    Alert.alert("Saved", `Monthly subscription set to ${formatPeso(normalized)}.`);
+    void load();
+  };
+
+  const handleToggleSubscriptionPause = (currentlyPaused: boolean) => {
+    const verb = currentlyPaused ? "Resume" : "Pause";
+    const nextStatus = currentlyPaused ? "active" : "paused";
+    Alert.alert(
+      `${verb} subscription?`,
+      currentlyPaused
+        ? "Resume this store's subscription? Access will follow their paid-through date."
+        : "Pause this store's subscription? This immediately locks their POS and admin access until resumed.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: verb,
+          style: currentlyPaused ? "default" : "destructive",
+          onPress: async () => {
+            setIsSubBusy(true);
+            const { error } = await supabase
+              .from("tenant_subscriptions")
+              .upsert(
+                {
+                  tenant_id: id,
+                  status: nextStatus,
+                  updated_at: new Date().toISOString(),
+                },
+                { onConflict: "tenant_id" }
+              );
+            setIsSubBusy(false);
+            if (error) {
+              Alert.alert("Update failed", error.message);
+              return;
+            }
+            void load();
+          },
+        },
+      ]
+    );
+  };
+
   const handleOpenAsMerchant = () => {
     if (!tenant) return;
     // Hand over the whole row: a rebuilt literal here once dropped logo_url
@@ -296,6 +387,101 @@ export default function TenantEditorScreen() {
       </ScrollView>
 
       {tab === "general" ? (
+        <>
+        {(() => {
+          const subAccess = resolveSubscriptionAccess(subscription, new Date().toISOString());
+          const isManuallyPaused = subAccess.manualBlock === "paused";
+          const isCancelled = subAccess.manualBlock === "cancelled";
+          const subStatusLabel = subAccess.isUnbilled
+            ? "Not billed"
+            : subAccess.state === "paused"
+              ? isCancelled
+                ? "Cancelled"
+                : isManuallyPaused
+                  ? "Paused"
+                  : "Lapsed"
+              : subAccess.state === "grace"
+                ? "In grace"
+                : subAccess.isDueSoon
+                  ? "Due soon"
+                  : "Active";
+          const subStatusTone =
+            subAccess.state === "paused"
+              ? { bg: colors.dangerLight, text: colors.danger }
+              : subAccess.state === "grace" || subAccess.isDueSoon
+                ? { bg: "#FEF3C7", text: "#92400E" }
+                : subAccess.isUnbilled
+                  ? { bg: colors.surfaceSubtle, text: colors.textSecondary }
+                  : { bg: "#DCFCE7", text: "#166534" };
+
+          return (
+            <View style={styles.card}>
+              <View style={styles.subHeaderRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.fieldLabel}>Subscription</Text>
+                  <Text style={styles.toggleDescription}>
+                    {subAccess.paidThroughDayKey
+                      ? `Paid through ${formatSubscriptionDay(subAccess.paidThroughDayKey)}${
+                          subAccess.daysUntilDue !== null
+                            ? ` · ${subAccess.daysUntilDue}d left`
+                            : subAccess.daysOverdue > 0
+                              ? ` · ${subAccess.daysOverdue}d overdue`
+                              : ""
+                        }`
+                      : "No paid-through date set"}
+                  </Text>
+                </View>
+                <Pill label={subStatusLabel} tone={subStatusTone} />
+              </View>
+
+              <View style={styles.subPriceRow}>
+                <View style={{ flex: 1 }}>
+                  <Field
+                    label="Monthly amount (₱)"
+                    value={priceInput}
+                    onChange={setPriceInput}
+                    keyboardType="numeric"
+                    placeholder={String(DEFAULT_MONTHLY_PRICE_PHP)}
+                  />
+                </View>
+                <TouchableOpacity
+                  style={[styles.subSaveButton, isSubBusy && styles.toggleDisabled]}
+                  onPress={() => void handleSaveMonthlyPrice()}
+                  disabled={isSubBusy}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.subSaveButtonText}>
+                    {isSubBusy ? "…" : "Save"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {!isCancelled ? (
+                <TouchableOpacity
+                  style={[
+                    styles.subActionButton,
+                    isManuallyPaused ? styles.subResumeAction : styles.subPauseAction,
+                    isSubBusy && styles.toggleDisabled,
+                  ]}
+                  onPress={() => handleToggleSubscriptionPause(isManuallyPaused)}
+                  disabled={isSubBusy}
+                  activeOpacity={0.85}
+                >
+                  <Text
+                    style={[
+                      styles.subActionText,
+                      isManuallyPaused
+                        ? styles.subResumeActionText
+                        : styles.subPauseActionText,
+                    ]}
+                  >
+                    {isManuallyPaused ? "Resume subscription" : "Pause subscription"}
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          );
+        })()}
         <View style={styles.card}>
           <View style={styles.logoRow}>
             <TenantLogo
@@ -369,6 +555,7 @@ export default function TenantEditorScreen() {
             keyboardType="numeric"
           />
         </View>
+        </>
       ) : null}
 
       {tab === "features" ? (
@@ -684,4 +871,48 @@ const styles = StyleSheet.create({
     borderColor: colors.separator,
   },
   secondaryButtonText: { color: colors.textPrimary, fontSize: 15, fontWeight: "700" },
+  subHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+  },
+  subPriceRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: spacing.sm,
+  },
+  subSaveButton: {
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 13,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  subSaveButtonText: {
+    color: colors.textOnDark,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  subActionButton: {
+    borderRadius: radius.full,
+    paddingVertical: 12,
+    alignItems: "center",
+    borderWidth: 1,
+  },
+  subPauseAction: {
+    backgroundColor: colors.dangerLight,
+    borderColor: "#FCA5A5",
+  },
+  subResumeAction: {
+    backgroundColor: "#DCFCE7",
+    borderColor: "#86EFAC",
+  },
+  subActionText: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  subPauseActionText: { color: colors.danger },
+  subResumeActionText: { color: "#166534" },
 });

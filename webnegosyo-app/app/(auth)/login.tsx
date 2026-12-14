@@ -24,6 +24,7 @@ import {
   type TenantRow,
   TENANT_SESSION_SELECT,
 } from "../../lib/session-resolve";
+import { SUBSCRIPTION_SELECT, type TenantSubscriptionRow } from "../../lib/subscription";
 import { colors, typography, radius, spacing, shadow } from "../../theme/colors";
 import { saveSessionSnapshot } from "../../lib/offline/session-snapshot";
 
@@ -68,13 +69,24 @@ export default function LoginScreen() {
 
       // A superadmin owns no tenant, so skip a lookup that would always miss.
       let tenant: TenantRow | null = null;
+      let subscription: TenantSubscriptionRow | null = null;
       if (appUser && needsTenantLookup(appUser)) {
-        const { data: tenantRow } = await supabase
-          .from("tenants")
-          .select(TENANT_SESSION_SELECT)
-          .eq("id", appUser.tenant_id)
-          .single();
+        const [{ data: tenantRow }, { data: subRow, error: subError }] = await Promise.all([
+          supabase
+            .from("tenants")
+            .select(TENANT_SESSION_SELECT)
+            .eq("id", appUser.tenant_id)
+            .single(),
+          supabase
+            .from("tenant_subscriptions")
+            .select(SUBSCRIPTION_SELECT)
+            .eq("tenant_id", appUser.tenant_id)
+            .maybeSingle(),
+        ]);
         tenant = (tenantRow as TenantRow | null) ?? null;
+        if (!subError) {
+          subscription = (subRow as TenantSubscriptionRow | null) ?? null;
+        }
       }
 
       // Branch-confined accounts carry their branch onto the session; the
@@ -88,7 +100,7 @@ export default function LoginScreen() {
           .single();
         outlet = (outletRow as OutletRow | null) ?? null;
       }
-      const session = resolveSession(authData.user.id, appUser ?? null, tenant, outlet);
+      const session = resolveSession(authData.user.id, appUser ?? null, tenant, outlet, subscription);
 
       if (session.mode === "denied" || !session.auth || !session.landingHref) {
         await signOutThisDevice(supabase);

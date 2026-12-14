@@ -37,6 +37,7 @@ interface TenantRowShape {
   id: string
   name: string
   slug: string
+  is_active: boolean | null
   max_outlets: number | null
   max_staff_per_branch: number | null
   created_at: string | null
@@ -54,7 +55,7 @@ export default async function SubscriptionsPage() {
     ledger,
     activity,
   ] = await Promise.all([
-      supabase.from('tenants').select('id, name, slug, max_outlets, max_staff_per_branch, created_at').order('name'),
+      supabase.from('tenants').select('id, name, slug, is_active, max_outlets, max_staff_per_branch, created_at').order('name'),
       supabase.from('tenant_subscriptions').select(ROSTER_SUBSCRIPTION_COLUMNS),
       // Whole-table reads, counted in JS: PostgREST has no GROUP BY, and both
       // tables are small (single-digit rows per tenant across the platform).

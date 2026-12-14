@@ -101,4 +101,67 @@ describe('bearer caller', () => {
     // A server-side client must never try to persist or refresh a session.
     expect(options.auth).toMatchObject({ persistSession: false, autoRefreshToken: false })
   })
+
+  test('refuses an inactive tenant with 403 TENANT_INACTIVE', async () => {
+    createClient.mockReturnValue({
+      auth: { getUser },
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () =>
+              table === 'tenants'
+                ? { data: { is_active: false }, error: null }
+                : { data: { status: 'active', paid_through: '2099-01-01' }, error: null },
+          }),
+        }),
+      }),
+    })
+    const { requireBearerStoreCaller } = await import('@/lib/auth/bearer-caller')
+
+    const result = await requireBearerStoreCaller(request('Bearer good'), 't1', 'edit')
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.response.status).toBe(403)
+    expect(await result.response.json()).toMatchObject({ code: 'TENANT_INACTIVE' })
+  })
+
+  test('refuses a paused subscription with 403 SUBSCRIPTION_PAUSED', async () => {
+    createClient.mockReturnValue({
+      auth: { getUser },
+      from: (table: string) => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () =>
+              table === 'tenants'
+                ? { data: { is_active: true }, error: null }
+                : { data: { status: 'paused', paid_through: '2099-01-01' }, error: null },
+          }),
+        }),
+      }),
+    })
+    const { requireBearerStoreCaller } = await import('@/lib/auth/bearer-caller')
+
+    const result = await requireBearerStoreCaller(request('Bearer good'), 't1', 'edit')
+
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.response.status).toBe(403)
+    expect(await result.response.json()).toMatchObject({ code: 'SUBSCRIPTION_PAUSED' })
+  })
+
+  test('exempts superadmins even when the store is inactive or paused', async () => {
+    fetchAppUserScope.mockResolvedValue({
+      appUser: { role: 'superadmin', tenant_id: null, is_owner: false, permissions: null },
+      error: null,
+    })
+    const fromSpy = jest.fn()
+    createClient.mockReturnValue({ auth: { getUser }, from: fromSpy })
+    const { requireBearerStoreCaller } = await import('@/lib/auth/bearer-caller')
+
+    const result = await requireBearerStoreCaller(request('Bearer good'), 't1', 'edit')
+
+    expect(result.ok).toBe(true)
+    expect(fromSpy).not.toHaveBeenCalled()
+  })
 })

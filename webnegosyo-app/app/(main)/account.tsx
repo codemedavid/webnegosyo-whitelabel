@@ -10,6 +10,11 @@ import { ListRow } from "../../components/ListRow";
 import { Button } from "../../components/Button";
 import { SectionHeader } from "../../components/SectionHeader";
 import { canOpenMyActivity, MY_ACTIVITY_HREF } from "../../lib/activity/my-activity";
+import {
+  formatPeso,
+  formatSubscriptionDay,
+  resolveSubscriptionAccess,
+} from "../../lib/subscription";
 
 const SUPPORT_EMAIL = "support@webnegosyo.com";
 
@@ -28,6 +33,16 @@ export default function AccountScreen() {
   const clear = useAuthStore((s) => s.clear);
   const userId = useAuthStore((s) => s.userId);
   const activityTenantId = useAuthStore((s) => s.impersonatedTenantId ?? s.tenantId);
+  const subscription = useAuthStore((s) => s.subscription);
+
+  const subAccess = resolveSubscriptionAccess(subscription, new Date().toISOString());
+  const subscriptionSubtitle = subAccess.isUnbilled
+    ? `${formatPeso(subAccess.monthlyPricePhp)}/mo`
+    : subAccess.state === "grace"
+      ? `${formatPeso(subAccess.monthlyPricePhp)}/mo · ${subAccess.daysOverdue}d overdue`
+      : subAccess.isDueSoon && subAccess.daysUntilDue !== null
+        ? `${formatPeso(subAccess.monthlyPricePhp)}/mo · Ends in ${subAccess.daysUntilDue}d`
+        : `${formatPeso(subAccess.monthlyPricePhp)}/mo · Paid through ${formatSubscriptionDay(subAccess.paidThroughDayKey)}`;
 
   const [email, setEmail] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
@@ -144,6 +159,18 @@ export default function AccountScreen() {
             accessibilityLabel={`${roleLabel}${outletName ? ` at ${outletName}` : ""}`}
           />
         </View>
+
+        {!isDemo && (
+          <View style={styles.group}>
+            <ListRow
+              icon="receipt"
+              title="Subscription"
+              subtitle={subscriptionSubtitle}
+              accessibilityLabel="View subscription details"
+              onPress={() => router.push("/(main)/subscription" as never)}
+            />
+          </View>
+        )}
 
         {canOpenMyActivity({ userId, tenantId: activityTenantId, isDemo }) && (
           <View style={styles.group}>

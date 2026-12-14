@@ -62,6 +62,8 @@ export type SubscriptionState = 'active' | 'grace' | 'paused'
 /** The subset of a `tenant_subscriptions` row this module needs. */
 export interface SubscriptionRecord {
   status?: string | null
+  /** Per-tenant monthly rate in PHP. */
+  monthly_price_php?: number | null
   /** `YYYY-MM-DD`; the last day the merchant has paid for. */
   paid_through?: string | null
   grace_days?: number | null

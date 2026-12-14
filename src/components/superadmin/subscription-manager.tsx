@@ -22,6 +22,7 @@ import type { AllowanceRow } from '@/lib/billing/tenant-allowances'
 import { MarkPaidDialog } from '@/components/superadmin/mark-paid-dialog'
 import { BillingAnchorDialog } from '@/components/superadmin/billing-anchor-dialog'
 import { AllowanceDialog } from '@/components/superadmin/allowance-dialog'
+import { MonthlyPriceDialog } from '@/components/superadmin/monthly-price-dialog'
 import { usePlatformAccess } from '@/components/superadmin/platform-access-context'
 import type { CollectionsInsight, CollectionsSummary } from '@/lib/billing/collections-insight'
 import type { MonthCollection } from '@/lib/billing/payment-history'
@@ -96,7 +97,7 @@ function needsChasing(row: RosterRow): boolean {
   return row.state !== 'active' || row.isDueSoon
 }
 
-type RosterFilter = 'all' | 'chase' | 'tradingUnpaid' | 'neverPaid' | 'unbilled' | 'dormant'
+type RosterFilter = 'all' | 'chase' | 'paused' | 'tradingUnpaid' | 'neverPaid' | 'unbilled' | 'dormant'
 
 type Insights = Readonly<Record<string, CollectionsInsight>>
 
@@ -105,6 +106,7 @@ type RowFilter = (row: RosterRow, insight: CollectionsInsight | undefined) => bo
 const FILTERS: Record<RosterFilter, RowFilter> = {
   all: () => true,
   chase: (row) => needsChasing(row),
+  paused: (row) => row.state === 'paused',
   tradingUnpaid: (_row, insight) => insight?.isTradingUnpaid ?? false,
   neverPaid: (_row, insight) => insight?.hasNeverPaid ?? false,
   unbilled: (row) => row.isUnbilled,
@@ -114,6 +116,7 @@ const FILTERS: Record<RosterFilter, RowFilter> = {
 const EMPTY_MESSAGES: Record<RosterFilter, string> = {
   all: 'No tenants match.',
   chase: `Nobody needs chasing — every tenant is paid beyond the next ${DUE_SOON_WINDOW_DAYS} days.`,
+  paused: 'No paused or lapsed subscriptions right now.',
   tradingUnpaid: 'No store is trading without paying.',
   neverPaid: 'Every tenant has at least one payment on record.',
   unbilled: 'Every tenant has billing set up.',
@@ -185,6 +188,7 @@ export function SubscriptionManager({
   const [selected, setSelected] = useState<RosterRow | null>(null)
   const [editingAllowance, setEditingAllowance] = useState<AllowanceRow | null>(null)
   const [editingAnchor, setEditingAnchor] = useState<RosterRow | null>(null)
+  const [editingPrice, setEditingPrice] = useState<RosterRow | null>(null)
   const [filter, setFilter] = useState<RosterFilter>('all')
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -261,6 +265,11 @@ export function SubscriptionManager({
             isActive={filter === 'chase'}
             onClick={() => setFilter('chase')}
           />
+          <FilterTab
+            label={`Paused (${counts.paused})`}
+            isActive={filter === 'paused'}
+            onClick={() => setFilter('paused')}
+          />
           {isActivityKnown && (
             <FilterTab
               label={`Trading, not paid (${counts.tradingUnpaid})`}
@@ -334,6 +343,7 @@ export function SubscriptionManager({
               <tr className="border-b border-white/10 bg-white/[0.02] text-left text-[11px] font-semibold uppercase tracking-wider text-white/45">
                 <th className="px-4 py-2.5">Tenant</th>
                 <th className="px-4 py-2.5">Status</th>
+                <th className="whitespace-nowrap px-4 py-2.5">Monthly</th>
                 {hasInsights && <th className="whitespace-nowrap px-4 py-2.5">Orders (30d)</th>}
                 {hasInsights && <th className="whitespace-nowrap px-4 py-2.5">Last payment</th>}
                 <th className="whitespace-nowrap px-4 py-2.5">Billing since</th>
@@ -354,7 +364,17 @@ export function SubscriptionManager({
                 return (
                   <tr key={row.tenantId} className={rowTone(row, insight)}>
                     <td className="px-4 py-3">
-                      <div className="font-medium text-white">{row.name}</div>
+                      <div className="flex items-center gap-2 font-medium text-white">
+                        <span className="text-white">{row.name}</span>
+                        {!row.isActive && (
+                          <span
+                            data-testid={`inactive-badge-${row.tenantId}`}
+                            className="inline-flex whitespace-nowrap rounded-full border border-neutral-500/30 bg-neutral-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-300"
+                          >
+                            Inactive
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-white/45">
                         {/* The dim ink is named on the slug itself, not merely
                             inherited: this row sits on a pure black shell, and a
@@ -383,6 +403,22 @@ export function SubscriptionManager({
                         >
                           Still taking orders
                         </div>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          onClick={() => setEditingPrice(row)}
+                          data-testid={`monthly-price-${row.tenantId}`}
+                          className="rounded-lg px-2 py-1 text-left font-medium text-white/80 underline decoration-white/20 underline-offset-4 transition-colors hover:bg-white/[0.06] hover:text-white"
+                        >
+                          {peso(row.monthlyPricePhp)}
+                        </button>
+                      ) : (
+                        <span className="px-2 py-1 text-white/70">
+                          {peso(row.monthlyPricePhp)}
+                        </span>
                       )}
                     </td>
                     {hasInsights && (
@@ -527,6 +563,16 @@ export function SubscriptionManager({
           tenantName={editingAnchor.name}
           anchorDayKey={editingAnchor.anchorDayKey}
           onClose={() => setEditingAnchor(null)}
+          onSaved={() => router.refresh()}
+        />
+      )}
+
+      {editingPrice && (
+        <MonthlyPriceDialog
+          tenantId={editingPrice.tenantId}
+          tenantName={editingPrice.name}
+          monthlyPricePhp={editingPrice.monthlyPricePhp}
+          onClose={() => setEditingPrice(null)}
           onSaved={() => router.refresh()}
         />
       )}

@@ -25,6 +25,7 @@ import {
   pauseSubscription,
   resumeSubscription,
   setBillingAnchor,
+  setMonthlyPrice,
 } from '@/lib/billing/subscription-lifecycle'
 import {
   sanitizeOutletAllowance,
@@ -140,6 +141,32 @@ export async function setTenantBillingAnchorAction(
     return { success: true as const }
   } catch (error) {
     return fail(error, 'Failed to set the billing start date')
+  }
+}
+
+/**
+ * Sets a tenant's custom monthly subscription amount (PHP).
+ *
+ * Grants no access and takes none away — only updates `monthly_price_php`.
+ */
+export async function setTenantMonthlyPriceAction(
+  tenantId: string,
+  monthlyPricePhp: number
+) {
+  const superadminId = await requireSubscriptionGrant('subscriptions.edit')
+  if (!superadminId) return { success: false as const, error: NOT_ALLOWED }
+
+  try {
+    const store = createSupabaseSubscriptionStore(createAdminClient())
+    await setMonthlyPrice(store, { tenantId, monthlyPricePhp })
+
+    revalidatePath('/superadmin/subscriptions')
+    revalidatePath(`/superadmin/tenants/${tenantId}`)
+    revalidatePath('/[tenant]/subscription', 'page')
+    revalidatePath('/[tenant]/admin', 'layout')
+    return { success: true as const }
+  } catch (error) {
+    return fail(error, 'Failed to update the monthly subscription price')
   }
 }
 

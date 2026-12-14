@@ -1087,7 +1087,9 @@ export async function setTenantActiveAction(
 
     revalidatePath('/superadmin')
     revalidatePath('/superadmin/tenants')
+    revalidatePath('/superadmin/subscriptions')
     revalidatePath(`/superadmin/tenants/${id}`)
+    revalidatePath('/[tenant]/admin', 'layout')
 
     return { success: true }
   } catch (error) {
@@ -1127,6 +1129,8 @@ export async function bulkSetTenantsActiveAction(
 
     revalidatePath('/superadmin')
     revalidatePath('/superadmin/tenants')
+    revalidatePath('/superadmin/subscriptions')
+    revalidatePath('/[tenant]/admin', 'layout')
 
     return { updated: ids.length }
   } catch (error) {

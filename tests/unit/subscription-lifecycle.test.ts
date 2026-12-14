@@ -16,6 +16,7 @@
 import {
   pauseSubscription,
   resumeSubscription,
+  setMonthlyPrice,
   type SubscriptionStore,
   type SubscriptionRow,
 } from '@/lib/billing/subscription-lifecycle'
@@ -159,5 +160,38 @@ describe('resumeSubscription', () => {
     const { store } = createStore(CURRENT)
 
     await expect(resumeSubscription(store, { tenantId: '' })).rejects.toThrow(/tenant/i)
+  })
+})
+
+describe('setMonthlyPrice', () => {
+  it('updates monthly_price_php without touching status or paid_through', async () => {
+    const { store, read } = createStore(CURRENT)
+
+    await setMonthlyPrice(store, { tenantId: 't1', monthlyPricePhp: 1299 })
+
+    expect(read('t1')?.monthly_price_php).toBe(1299)
+    expect(read('t1')?.status).toBe(CURRENT.status)
+    expect(read('t1')?.paid_through).toBe(CURRENT.paid_through)
+  })
+
+  it('allows zero (comped) and rounds to two decimals', async () => {
+    const { store, read } = createStore(CURRENT)
+
+    await setMonthlyPrice(store, { tenantId: 't1', monthlyPricePhp: 0 })
+    expect(read('t1')?.monthly_price_php).toBe(0)
+
+    await setMonthlyPrice(store, { tenantId: 't1', monthlyPricePhp: 999.996 })
+    expect(read('t1')?.monthly_price_php).toBe(1000)
+  })
+
+  it('rejects negative or non-finite values', async () => {
+    const { store } = createStore(CURRENT)
+
+    await expect(
+      setMonthlyPrice(store, { tenantId: 't1', monthlyPricePhp: -100 })
+    ).rejects.toThrow(/negative/i)
+    await expect(
+      setMonthlyPrice(store, { tenantId: 't1', monthlyPricePhp: Number.NaN })
+    ).rejects.toThrow(/valid number/i)
   })
 })
