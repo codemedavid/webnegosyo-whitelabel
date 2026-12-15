@@ -49,7 +49,7 @@ export default function ForgotPasswordScreen() {
       <View style={styles.content}>
         <Text style={styles.title}>Reset your password</Text>
         <Text style={styles.subtitle}>
-          Enter the email you sign in with. We'll email you a link to choose a new password.
+          {"Enter the email you sign in with. We'll email you a link to choose a new password."}
         </Text>
 
         {sentMessage ? (

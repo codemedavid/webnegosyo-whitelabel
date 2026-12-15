@@ -46,13 +46,6 @@ export const RESET_REQUESTS_PER_EMAIL: RateLimitOptions = {
   onRedisFailure: 'instance',
 }
 
-/** Password changes from a reset link per client address. */
-export const RESET_COMPLETIONS_PER_ADDRESS: RateLimitOptions = {
-  limit: 10,
-  windowSec: 15 * 60,
-  onRedisFailure: 'instance',
-}
-
 /** What the person sees after asking for a link, whatever happened behind it. */
 export const RESET_REQUESTED_MESSAGE =
   'If that email belongs to an account for this store, a reset link is on its way. Check your inbox and spam folder. The link works once and expires after a short time.'
