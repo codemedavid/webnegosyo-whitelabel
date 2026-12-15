@@ -17,6 +17,18 @@ describe("resolveSubscriptionAccess", () => {
     expect(access.monthlyPricePhp).toBe(DEFAULT_MONTHLY_PRICE_PHP);
   });
 
+  it("defaults a store with no saved price to the ₱999 new-client price", () => {
+    expect(DEFAULT_MONTHLY_PRICE_PHP).toBe(999);
+  });
+
+  it("keeps an existing client's saved ₱649 price", () => {
+    const access = resolveSubscriptionAccess(
+      { status: "active", monthly_price_php: 649, paid_through: "2026-08-30", grace_days: 3 },
+      NOW
+    );
+    expect(access.monthlyPricePhp).toBe(649);
+  });
+
   it("uses custom monthly_price_php when configured", () => {
     const access = resolveSubscriptionAccess(
       {

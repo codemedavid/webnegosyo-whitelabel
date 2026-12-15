@@ -19,6 +19,7 @@ import {
   buildSubscriptionRoster,
   summarizeRoster,
 } from '@/lib/billing/subscription-roster'
+import { MONTHLY_PRICE_PHP } from '@/lib/billing/plan'
 
 /** 2026-08-10, mid-afternoon Manila (07:00Z = 15:00 +08:00). */
 const NOW = '2026-08-10T07:00:00.000Z'
@@ -156,7 +157,7 @@ describe('summarizeRoster — the seven-day figures', () => {
   it('totals the money expected to land this week', () => {
     const rows = buildSubscriptionRoster([DUE_IN_2, DUE_IN_7, COMFORTABLE], NOW)
 
-    expect(summarizeRoster(rows).dueSoonPhp).toBe(1298)
+    expect(summarizeRoster(rows).dueSoonPhp).toBe(2 * MONTHLY_PRICE_PHP)
   })
 
   it('honours a negotiated price in the expected total', () => {
@@ -171,13 +172,13 @@ describe('summarizeRoster — the seven-day figures', () => {
     // believe money already owed is money still on schedule.
     const summary = summarizeRoster(buildSubscriptionRoster([DUE_IN_2, GRACE], NOW))
 
-    expect(summary).toMatchObject({ dueSoonPhp: 649, overduePhp: 649 })
+    expect(summary).toMatchObject({ dueSoonPhp: MONTHLY_PRICE_PHP, overduePhp: MONTHLY_PRICE_PHP })
   })
 
   it('still counts a due-soon tenant in MRR, because they are current', () => {
     const summary = summarizeRoster(buildSubscriptionRoster([DUE_IN_2], NOW))
 
-    expect(summary).toMatchObject({ active: 1, mrrPhp: 649 })
+    expect(summary).toMatchObject({ active: 1, mrrPhp: MONTHLY_PRICE_PHP })
   })
 
   it('reports zeroes for an empty platform rather than throwing', () => {

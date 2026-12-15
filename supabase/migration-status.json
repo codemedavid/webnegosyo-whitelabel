@@ -41,6 +41,11 @@
       "status": "pending",
       "gate": "Apply with the super admin client management change (branch feat/superadmin-client-management), after its Security review. Additive only: new platform_audit_log table (service role only), nullable subscription_payments.receipt_path, private subscription-receipts bucket, nullable store_onboardings.token_expires_at. The web code reads token_expires_at with a fallback, so deploying the code first is safe; apply before relying on the change history or receipt photos.",
       "checkedOn": "2026-12-15"
+    },
+    "20261216090000_new_client_price_999.sql": {
+      "status": "pending",
+      "gate": "Apply with the super admin client management change (branch feat/superadmin-client-management), after review. Changes only the DEFAULT of tenant_subscriptions.monthly_price_php from 649 to 999 for new clients; no existing row is updated. Ship together with MONTHLY_PRICE_PHP = 999 in src/lib/billing/plan.ts and the app's DEFAULT_MONTHLY_PRICE_PHP.",
+      "checkedOn": "2026-12-16"
     }
   },
   "expected": {

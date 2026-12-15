@@ -8,8 +8,14 @@
  * tier exists, that is the moment to introduce plans — not before.
  */
 
-/** Standard monthly price, in Philippine pesos. */
-export const MONTHLY_PRICE_PHP = 649
+/**
+ * Standard monthly price for NEW clients, in Philippine pesos (₱999, JAD 2026-12-16).
+ *
+ * Existing clients keep the price stored on their own subscription row
+ * (`tenant_subscriptions.monthly_price_php`); this number is only the default
+ * for a store that has no row yet and for the prefilled amount on new ones.
+ */
+export const MONTHLY_PRICE_PHP = 999
 
 /** Billing period length. Everything here is monthly; this names the assumption. */
 export const BILLING_PERIOD_MONTHS = 1

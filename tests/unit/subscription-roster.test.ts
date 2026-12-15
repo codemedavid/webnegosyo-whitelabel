@@ -7,6 +7,7 @@
  */
 
 import { buildSubscriptionRoster, summarizeRoster } from '@/lib/billing/subscription-roster'
+import { MONTHLY_PRICE_PHP } from '@/lib/billing/plan'
 
 const NOW = '2026-08-10T07:00:00.000Z'
 
@@ -59,7 +60,7 @@ describe('buildSubscriptionRoster', () => {
   it('defaults a tenant with no stored price to the standard monthly price', () => {
     const rows = buildSubscriptionRoster([PAID], NOW)
 
-    expect(rows[0].monthlyPricePhp).toBe(649)
+    expect(rows[0].monthlyPricePhp).toBe(MONTHLY_PRICE_PHP)
   })
 
   it('honours a negotiated price on an individual tenant', () => {
@@ -116,7 +117,7 @@ describe('summarizeRoster', () => {
     // arriving. A number that flatters is worse than no number.
     const rows = buildSubscriptionRoster([PAID, LAPSED], NOW)
 
-    expect(summarizeRoster(rows).mrrPhp).toBe(649)
+    expect(summarizeRoster(rows).mrrPhp).toBe(MONTHLY_PRICE_PHP)
   })
 
   it('excludes tenants in grace from MRR as well', () => {
@@ -130,7 +131,7 @@ describe('summarizeRoster', () => {
   it('counts everyone past their date as overdue, grace included', () => {
     const rows = buildSubscriptionRoster([PAID, GRACE, LAPSED], NOW)
 
-    expect(summarizeRoster(rows).overduePhp).toBe(1298)
+    expect(summarizeRoster(rows).overduePhp).toBe(2 * MONTHLY_PRICE_PHP)
   })
 
   it('reports zeroes for an empty platform rather than throwing', () => {
@@ -163,6 +164,6 @@ describe('tenants who have never been billed', () => {
   it('leaves them out of the paying count and MRR, and counts them separately', () => {
     const summary = summarizeRoster(buildSubscriptionRoster([PAID, UNBILLED], NOW))
 
-    expect(summary).toMatchObject({ active: 1, unbilled: 1, mrrPhp: 649, overduePhp: 0 })
+    expect(summary).toMatchObject({ active: 1, unbilled: 1, mrrPhp: MONTHLY_PRICE_PHP, overduePhp: 0 })
   })
 })
