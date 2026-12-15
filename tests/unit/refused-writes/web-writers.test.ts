@@ -31,6 +31,8 @@ jest.mock('@/lib/auth/request-caller', () => ({
       roleError: null,
     }),
   getRequestSubscription: () => Promise.resolve(null),
+  // An active store: the billing lock in verifyTenantAdmin lets the owner through.
+  getRequestTenantActive: () => Promise.resolve(true),
 }))
 
 import { deleteCategory, deleteMenuItem, reorderCategories } from '@/lib/admin-service'
