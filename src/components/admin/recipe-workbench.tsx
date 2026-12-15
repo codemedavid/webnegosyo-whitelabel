@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { AlertTriangle, CheckCircle2, Search, UtensilsCrossed } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -54,6 +55,7 @@ export function RecipeWorkbench({
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<CoverageFilter>('all')
   const [isRecipeSaving, setIsRecipeSaving] = useState(false)
+  const router = useRouter()
 
   // The list is ordered actionable-first, so the first row is the best default.
   // Landing on an empty pane would throw away the one decision already made.
@@ -212,6 +214,11 @@ export function RecipeWorkbench({
                             ? `${row.ingredientCount} ingredient${row.ingredientCount === 1 ? '' : 's'}`
                             : 'No recipe yet'}
                         </span>
+                        {row.versionsWithoutRecipe && (
+                          <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
+                            {row.versionsWithoutRecipe.join(', ')} deduct{row.versionsWithoutRecipe.length === 1 ? 's' : ''} nothing
+                          </span>
+                        )}
                         {row.unrecipedOptionGroups && (
                           <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
                             {row.unrecipedOptionGroups.join(', ')} picks deduct nothing
@@ -255,6 +262,10 @@ export function RecipeWorkbench({
                 menuItemId={selected.menuItemId}
                 copySources={copySources}
                 onSavingChange={setIsRecipeSaving}
+                // The list and the "N of M" line are server props: without a
+                // refresh a dish read "No recipe yet" after its recipe saved
+                // (bug 2026-12-15). The selection is by id, so it survives.
+                onSaved={() => router.refresh()}
               />
             </>
           ) : (

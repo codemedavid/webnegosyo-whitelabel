@@ -17,6 +17,8 @@ import { RecipeWorkbench } from '@/components/admin/recipe-workbench'
 import type { RecipeCoverageRow } from '@/lib/inventory/recipe-coverage'
 import type { InventoryItem } from '@/types/database'
 
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }))
+
 jest.mock('@/components/admin/recipe-editor', () => ({
   RecipeEditor: () => <div data-testid="recipe-editor" />,
 }))

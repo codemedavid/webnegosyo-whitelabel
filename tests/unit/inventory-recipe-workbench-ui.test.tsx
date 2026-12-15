@@ -16,21 +16,27 @@ import { RecipeWorkbench } from '@/components/admin/recipe-workbench'
 import type { RecipeCoverageRow } from '@/lib/inventory/recipe-coverage'
 import type { InventoryItem, RecipeComponent } from '@/types/database'
 
+const mockRefresh = jest.fn()
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: mockRefresh }) }))
+
 // The editor does its own server round-trips; this suite is about the picker.
 jest.mock('@/components/admin/dish-recipe/dish-recipe-panel', () => ({
   DishRecipePanel: ({
     menuItemId,
     copySources,
     onSavingChange,
+    onSaved,
   }: {
     menuItemId: string
     copySources?: { menuItemId: string }[]
     onSavingChange?: (saving: boolean) => void
+    onSaved?: () => void
   }) => (
     <div data-testid="recipe-editor" data-copy-sources={(copySources ?? []).map((source) => source.menuItemId).join(',')}>
       editing {menuItemId}
       <button type="button" onClick={() => onSavingChange?.(true)}>Begin recipe save</button>
       <button type="button" onClick={() => onSavingChange?.(false)}>Finish recipe save</button>
+      <button type="button" onClick={() => onSaved?.()}>Recipe saved</button>
     </div>
   ),
 }))
@@ -199,5 +205,27 @@ describe('portion picks that deduct nothing', () => {
     renderWorkbench({ rows: [{ ...WINGS, unrecipedOptionGroups: undefined }] })
 
     expect(screen.queryByTestId('unreciped-option-groups-hint')).not.toBeInTheDocument()
+  })
+})
+
+describe('after a recipe is saved (bug 2026-12-15)', () => {
+  // A cafe saved a recipe and the dish kept reading "No recipe yet": the list
+  // is server data, and nothing asked for it again after the save.
+  it('reloads the list so the dish stops reading "No recipe yet"', () => {
+    mockRefresh.mockClear()
+    renderWorkbench()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recipe saved' }))
+
+    expect(mockRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('names the sizes that still deduct nothing on a dish set up by size', () => {
+    renderWorkbench({
+      rows: [{ menuItemId: 'm7', name: 'Avocado Coffee', hasRecipe: true, ingredientCount: 3, versionsWithoutRecipe: ['12 oz'] }],
+    })
+
+    expect(within(screen.getByTestId('dish-m7')).getByText('3 ingredients')).toBeInTheDocument()
+    expect(within(screen.getByTestId('dish-m7')).getByText(/12 oz deducts nothing/)).toBeInTheDocument()
   })
 })

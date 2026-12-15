@@ -17,14 +17,25 @@
  */
 
 import { normalizeModifierGroups } from '@/lib/modifier-groups'
+import { dishRecipeGroups } from '@/lib/inventory/dish-recipe/model'
 import type { InventoryItem, MenuItem, ModifierGroup, Recipe, RecipeComponent } from '@/types/database'
 
 export interface RecipeCoverageRow {
   menuItemId: string
   name: string
-  /** True only when a base recipe exists AND lists at least one ingredient. */
+  /**
+   * True when a sale of the dish spends at least one ingredient: its dish
+   * recipe lists one, or (recipe by size) at least one version in a pick-one
+   * list such as Size carries its own lines.
+   */
   hasRecipe: boolean
   ingredientCount: number
+  /**
+   * Versions of a dish set up by size (no dish recipe, only per-version
+   * recipes) whose own recipe is still empty: selling one of those deducts
+   * nothing. Absent when there is nothing to say.
+   */
+  versionsWithoutRecipe?: string[]
   /**
    * Groups on a TRACKED dish where the diner picks portions (flavours ×N,
    * add-ons) but no choice carries a recipe: those picks deduct nothing, so
@@ -43,9 +54,10 @@ export interface RecipeCoverageSummary {
 /**
  * How many ingredients each base recipe lists.
  *
- * Only `menu_item` recipes count towards a dish being set up, the same rule
- * auto-86 uses: a prep recipe belongs to an ingredient, and an addon recipe to
- * an option, so neither makes the dish itself depletable.
+ * Only `menu_item` recipes are counted here, the same rule auto-86 uses: a
+ * prep recipe belongs to an ingredient, and an addon recipe to an option. A
+ * dish whose recipe lives on its sizes instead is handled by
+ * `sizeRecipeCoverage`.
  */
 function countIngredientsPerDish(
   recipes: readonly Recipe[],
@@ -103,6 +115,61 @@ export function findUnrecipedPortionGroups(
     .map((group) => group.name)
 }
 
+/** Ingredient ids each recipe lists. */
+function ingredientsPerRecipe(components: readonly RecipeComponent[]): Map<string, Set<string>> {
+  const byRecipe = new Map<string, Set<string>>()
+  for (const component of components) {
+    const ids = byRecipe.get(component.recipe_id) ?? new Set<string>()
+    ids.add(component.inventory_item_id)
+    byRecipe.set(component.recipe_id, ids)
+  }
+  return byRecipe
+}
+
+/**
+ * A dish set up by size: no dish recipe, the whole recipe on each version.
+ *
+ * The dish editor writes the part every version shares into the dish recipe
+ * and the rest into each version (`toStored`). When no ingredient is in every
+ * version, or a row was first saved with one size blank, nothing is shared and
+ * the dish recipe is empty, yet every sold size spends its own lines
+ * (`resolveLineRecipePortions`). Bug 2026-12-15: those dishes read "No recipe
+ * yet" right after the recipe was saved.
+ *
+ * Picks the pick-one list whose versions carry the most recipes, the same
+ * choice the editor opens on (`defaultByGroup`). Null when no version has one.
+ */
+function sizeRecipeCoverage(
+  item: MenuItem,
+  recipes: readonly Recipe[],
+  ingredientsByRecipe: ReadonlyMap<string, ReadonlySet<string>>,
+): { ingredientCount: number; versionsWithoutRecipe: string[] } | null {
+  const linesByOption = new Map<string, ReadonlySet<string>>()
+  for (const recipe of recipes) {
+    if (recipe.menu_item_id !== item.id) continue
+    const optionId = recipe.modifier_option_id ?? recipe.variation_option_id ?? recipe.addon_id
+    const ingredients = ingredientsByRecipe.get(recipe.id)
+    if (!optionId || !ingredients || ingredients.size === 0) continue
+    linesByOption.set(optionId, ingredients)
+  }
+  if (linesByOption.size === 0) return null
+
+  let best: { options: { id: string; name: string }[]; withRecipe: number } | null = null
+  for (const group of dishRecipeGroups(item)) {
+    if (!group.isPickOne) continue
+    const withRecipe = group.options.filter((option) => linesByOption.has(option.id)).length
+    if (withRecipe > 0 && (!best || withRecipe > best.withRecipe)) best = { options: group.options, withRecipe }
+  }
+  if (!best) return null
+
+  const ingredients = new Set<string>()
+  for (const option of best.options) for (const id of linesByOption.get(option.id) ?? []) ingredients.add(id)
+  return {
+    ingredientCount: ingredients.size,
+    versionsWithoutRecipe: best.options.filter((option) => !linesByOption.has(option.id)).map((option) => option.name),
+  }
+}
+
 /**
  * Every dish with whether it has a working recipe.
  *
@@ -118,23 +185,28 @@ export function buildRecipeCoverage(
 ): RecipeCoverageRow[] {
   const counts = countIngredientsPerDish(recipes, components)
   const optionRecipes = optionRecipeIdsByDish(recipes)
+  const ingredientsByRecipe = ingredientsPerRecipe(components)
   const noOptionRecipes: ReadonlySet<string> = new Set()
 
   const rows = menuItems.map((item): RecipeCoverageRow => {
-    const ingredientCount = counts.get(item.id) ?? 0
+    const baseCount = counts.get(item.id) ?? 0
     // An empty recipe row is a shell that depletes nothing. Calling it
     // covered would report a dish as ready while it does nothing at all.
-    const hasRecipe = ingredientCount > 0
+    const bySize = baseCount > 0 ? null : sizeRecipeCoverage(item, recipes, ingredientsByRecipe)
+    const hasRecipe = baseCount > 0 || bySize !== null
+    const ingredientCount = bySize ? bySize.ingredientCount : baseCount
     // Only a tracked dish gets the hint; an untracked one is already flagged.
     const unrecipedOptionGroups = hasRecipe
       ? findUnrecipedPortionGroups(item, optionRecipes.get(item.id) ?? noOptionRecipes)
       : []
+    const versionsWithoutRecipe = bySize?.versionsWithoutRecipe ?? []
     return {
       menuItemId: item.id,
       name: item.name,
       hasRecipe,
       ingredientCount,
       ...(unrecipedOptionGroups.length > 0 ? { unrecipedOptionGroups } : {}),
+      ...(versionsWithoutRecipe.length > 0 ? { versionsWithoutRecipe } : {}),
     }
   })
 
