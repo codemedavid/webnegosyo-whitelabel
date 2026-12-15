@@ -101,6 +101,17 @@ jobs:
         if: steps.staging.outputs.ready == 'true'
         run: npx playwright test -c playwright.recordings.config.ts
 
+      - name: Say what each video shows
+        if: always() && steps.staging.outputs.ready == 'true'
+        run: |
+          {
+            echo "## Recordings (staging, fake QA stores)"
+            echo "Download the **recordings** artifact below. One video per test:"
+            echo "1. Branded login page: QA Login Cafe and QA Login Bistro each show their own name and colours."
+            echo "2. Refused account: the cafe owner opens the bistro's admin and sees why it was refused; the cafe login then goes straight to its admin."
+            echo "3. Forgot password: request a link, open it, set a new password, the link can't be used twice, sign in with the new password."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload recordings
         if: always() && steps.staging.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
