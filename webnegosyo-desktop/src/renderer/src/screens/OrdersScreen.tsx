@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from 'convex/react'
 import { getRealtimeQueueRef } from '../lib/convex-refs'
 import { useAuthStore } from '../stores/auth-store'
@@ -10,6 +10,7 @@ import { OrderDetail } from '../components/OrderDetail'
 import { SettingsDialog } from '../components/SettingsDialog'
 import { PosScreen } from './PosScreen'
 import { hasPermission } from '../lib/staff-permissions'
+import { resolveBranchScope, scopeQueue } from '../lib/branch-scope'
 import type { AppSettings, Order } from '../../../shared/types'
 
 type Queue = Record<'pending' | 'confirmed' | 'preparing' | 'ready', Order[]>
@@ -28,7 +29,7 @@ interface Toast {
 }
 
 export function OrdersScreen(): React.JSX.Element {
-  const { tenantName, logout, role, isOwner, permissions } = useAuthStore()
+  const { tenantName, logout, role, isOwner, permissions, outletId } = useAuthStore()
   // Restricted staff only see the tabs they were granted. Owners, superadmins,
   // and legacy admins (null permissions) see both.
   const caller = { role, isOwner, permissions }
@@ -37,7 +38,10 @@ export function OrdersScreen(): React.JSX.Element {
   const isOnline = useSyncStore((s) => s.isOnline)
   const pendingCount = useSyncStore((s) => s.pendingCount)
   const isSyncing = useSyncStore((s) => s.isSyncing)
-  const queue = useQuery(getRealtimeQueueRef, {}) as Queue | undefined
+  const rawQueue = useQuery(getRealtimeQueueRef, {}) as Queue | undefined
+  // A branch-only account sees, hears and auto-prints only its own branch's orders.
+  const branchScope = useMemo(() => resolveBranchScope({ outletId, role, isOwner }), [outletId, role, isOwner])
+  const queue = useMemo(() => scopeQueue(branchScope, rawQueue), [branchScope, rawQueue])
   const [tab, setTab] = useState<'orders' | 'pos'>(canSeeOrders ? 'orders' : 'pos')
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [showSettings, setShowSettings] = useState(false)

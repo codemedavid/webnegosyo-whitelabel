@@ -14,6 +14,8 @@ interface AuthState {
   role: string | null
   isOwner: boolean
   permissions: string[] | null
+  /** Branch this account is confined to; null = the whole store. */
+  outletId: string | null
   error: string | null
   login: (email: string, password: string) => Promise<void>
   restore: () => Promise<void>
@@ -38,10 +40,11 @@ async function resolveTenant(userId: string): Promise<{
   role: string | null
   isOwner: boolean
   permissions: string[] | null
+  outletId: string | null
 }> {
   const { data: appUser, error: appUserError } = await supabase
     .from('app_users')
-    .select('tenant_id, role, is_owner, permissions')
+    .select('tenant_id, role, is_owner, permissions, outlet_id')
     .eq('user_id', userId)
     .in('role', ['admin', 'superadmin'])
     .single()
@@ -69,6 +72,7 @@ async function resolveTenant(userId: string): Promise<{
     isOwner: Boolean((appUser as { is_owner?: boolean }).is_owner),
     permissions:
       ((appUser as { permissions?: string[] | null }).permissions as string[] | null) ?? null,
+    outletId: ((appUser as { outlet_id?: string | null }).outlet_id as string | null) ?? null,
   }
 }
 
@@ -83,6 +87,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   role: null,
   isOwner: false,
   permissions: null,
+  outletId: null,
   error: null,
 
   login: async (email, password) => {
@@ -151,6 +156,7 @@ export const useAuthStore = create<AuthState>((set) => ({
           role: cached.role ?? null,
           isOwner: cached.isOwner ?? false,
           permissions: cached.permissions ?? null,
+          outletId: cached.outletId ?? null,
         })
         return
       }
@@ -171,6 +177,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       role: null,
       isOwner: false,
       permissions: null,
+      outletId: null,
       error: null,
     })
   },

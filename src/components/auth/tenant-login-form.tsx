@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -13,15 +14,19 @@ import { canAccessStoreAdmin } from '@/lib/platform-staff/permissions'
 import { asAppUserQueryClient, fetchAppUserScope } from '@/lib/queries/fetch-app-user-scope'
 import { toast } from 'sonner'
 import { AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react'
+import { forgotPasswordPath } from '@/lib/admin-password-reset/policy'
 
 interface TenantLoginFormProps {
   tenantSlug: string
   tenantId: string
   redirect: string
   unauthorized?: boolean
+  /** The store's brand colour for the main button, and the text colour that reads on it. */
+  accent?: string
+  accentText?: string
 }
 
-export function TenantLoginForm({ tenantSlug, tenantId, redirect, unauthorized }: TenantLoginFormProps) {
+export function TenantLoginForm({ tenantSlug, tenantId, redirect, unauthorized, accent, accentText }: TenantLoginFormProps) {
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -104,7 +109,7 @@ export function TenantLoginForm({ tenantSlug, tenantId, redirect, unauthorized }
         <Alert variant="destructive" className="mb-4">
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
-            You are not authorized to access this admin panel.
+            The account you are signed in with can&apos;t open this store. Sign in with an account for this store.
           </AlertDescription>
         </Alert>
       )}
@@ -122,7 +127,7 @@ export function TenantLoginForm({ tenantSlug, tenantId, redirect, unauthorized }
           <Input
             id="email"
             type="email"
-            placeholder="admin@example.com"
+            placeholder="you@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -132,7 +137,15 @@ export function TenantLoginForm({ tenantSlug, tenantId, redirect, unauthorized }
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="password">Password</Label>
+          <div className="flex items-center justify-between">
+            <Label htmlFor="password">Password</Label>
+            <Link
+              href={forgotPasswordPath(tenantSlug)}
+              className="text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <div className="relative">
             <Input
               id="password"
@@ -167,6 +180,7 @@ export function TenantLoginForm({ tenantSlug, tenantId, redirect, unauthorized }
           type="submit"
           className="w-full"
           disabled={isLoading}
+          style={accent ? { backgroundColor: accent, color: accentText } : undefined}
         >
           {isLoading ? (
             <>

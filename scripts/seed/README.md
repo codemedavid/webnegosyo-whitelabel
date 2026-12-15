@@ -58,3 +58,17 @@ The admin session comes from a service-role magic-link token (no email, no passw
 Demo's subscription is overdue, so the admin tests move `tenant_subscriptions.paid_through` a week
 ahead for the run and put it back afterwards; they then re-run this seed to undo designer and delivery
 edits.
+
+# admin-login QA seed
+
+Fake stores and accounts for the admin login and password reset (`QA Login Cafe` with two
+branches, `QA Login Bistro`). Staging or local Supabase only; the live project is refused.
+
+```bash
+npx tsx scripts/seed/admin-login-qa.ts --dry-run
+npx tsx scripts/seed/admin-login-qa.ts
+npx tsx scripts/seed/admin-login-qa.ts --recovery-link=cafeOwner   # prints a single-use reset link
+npx tsx scripts/seed/admin-login-qa.ts --teardown
+```
+
+See `docs/plans/2026-12-15-admin-login-improvements.md` for the QA walk-through.
