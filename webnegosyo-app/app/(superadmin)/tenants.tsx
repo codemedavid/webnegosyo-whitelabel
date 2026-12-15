@@ -33,6 +33,7 @@ import { LoadingState } from "../../components/LoadingState";
 import { ErrorState } from "../../components/ErrorState";
 import { EmptyState } from "../../components/EmptyState";
 import { ScreenHeader } from "../../components/superadmin/ScreenHeader";
+import { FormButton } from "../../components/superadmin/FormField";
 import { SearchField } from "../../components/superadmin/SearchField";
 import { FilterChips } from "../../components/superadmin/FilterChips";
 import { TenantLogo } from "../../components/superadmin/TenantLogo";
@@ -249,6 +250,19 @@ export default function TenantsScreen() {
       />
 
       <View style={styles.body}>
+        <View style={styles.headerActions}>
+          <FormButton
+            label="New store"
+            compact
+            onPress={() => router.push("/(superadmin)/tenant-new" as Href)}
+          />
+          <FormButton
+            label="Sign-up and set-up links"
+            variant="secondary"
+            compact
+            onPress={() => router.push("/(superadmin)/links" as Href)}
+          />
+        </View>
         <SearchField
           value={query}
           onChangeText={setQuery}
@@ -418,6 +432,7 @@ export default function TenantsScreen() {
 }
 
 const styles = StyleSheet.create({
+  headerActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   screen: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: spacing.xxl * 2 },
   body: { padding: spacing.lg, gap: spacing.md },

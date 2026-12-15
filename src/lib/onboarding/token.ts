@@ -31,3 +31,31 @@ export function createOnboardingToken(): OnboardingToken {
 export function isWellFormedOnboardingToken(value: unknown): value is string {
   return typeof value === 'string' && TOKEN_PATTERN.test(value)
 }
+
+/** How long a paid buyer's set-up link opens the wizard before it must be reissued. */
+export const ONBOARDING_LINK_TTL_DAYS = 14
+
+export function onboardingLinkExpiry(nowMs: number = Date.now()): string {
+  return new Date(nowMs + ONBOARDING_LINK_TTL_DAYS * 86_400_000).toISOString()
+}
+
+/**
+ * Whether a set-up link may still open the wizard.
+ *
+ * Expiry only bites while the buyer has not handed in their details
+ * (`awaiting_details`): that is the stage where the link can still create a
+ * store and its owner login. Once the build has started the link only shows
+ * progress and the launch checklist for a store that already exists, so it
+ * keeps working. A link with no expiry (issued before expiry existed) keeps
+ * working until it is reissued.
+ */
+export function isOnboardingLinkOpen(
+  onboarding: { status: string; tokenExpiresAt?: string | null },
+  nowMs: number = Date.now(),
+): boolean {
+  if (onboarding.status !== 'awaiting_details') return true
+  if (!onboarding.tokenExpiresAt) return true
+  const expiresMs = Date.parse(onboarding.tokenExpiresAt)
+  // An unreadable date is treated as expired: fail closed.
+  return !Number.isNaN(expiresMs) && expiresMs > nowMs
+}

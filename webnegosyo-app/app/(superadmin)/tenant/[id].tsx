@@ -9,7 +9,7 @@ import {
   StyleSheet,
   Alert,
 } from "react-native";
-import { useLocalSearchParams, router } from "expo-router";
+import { useLocalSearchParams, router, type Href } from "expo-router";
 import { supabase } from "../../../lib/supabase";
 import { useAuthStore } from "../../../stores/auth-store";
 import { enterTenant } from "../../../lib/impersonation";
@@ -34,6 +34,9 @@ import {
   type TenantSubscriptionRow,
 } from "../../../lib/subscription";
 import { logoUpdatePayload } from "../../../lib/tenant-logo";
+import { callBridge } from "../../../lib/superadmin/bridge-client";
+import { validateMonthlyPrice } from "../../../lib/superadmin/store-forms";
+import { StoreManagePanel } from "../../../components/superadmin/StoreManagePanel";
 import { pickLogoImage } from "../../../lib/image-picker";
 import { uploadTenantLogo } from "../../../lib/product-image-upload";
 import { TenantLogo } from "../../../components/superadmin/TenantLogo";
@@ -274,36 +277,33 @@ export default function TenantEditorScreen() {
     ]);
   };
 
+  // Price, pause and on/off go through the server link so the web checks the
+  // super admin and records each change in the store's change history.
   const handleSaveMonthlyPrice = async () => {
-    const parsed = Number(priceInput);
-    if (priceInput.trim() === "" || !Number.isFinite(parsed) || parsed < 0) {
-      Alert.alert("Invalid amount", "Enter a valid monthly amount (0 or higher).");
+    const checked = validateMonthlyPrice(priceInput);
+    if (!checked.ok) {
+      Alert.alert("Invalid amount", checked.error);
       return;
     }
-    const normalized = Math.round(parsed * 100) / 100;
     setIsSubBusy(true);
-    const { error } = await supabase
-      .from("tenant_subscriptions")
-      .upsert(
-        {
-          tenant_id: id,
-          monthly_price_php: normalized,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "tenant_id" }
-      );
+    const result = await callBridge<unknown>("set-price", {
+      tenantId: id,
+      monthlyPricePhp: checked.payload.monthlyPricePhp,
+    });
     setIsSubBusy(false);
-    if (error) {
-      Alert.alert("Save failed", error.message);
+    if (!result.ok) {
+      Alert.alert("Save failed", result.error);
       return;
     }
-    Alert.alert("Saved", `Monthly subscription set to ${formatPeso(normalized)}.`);
+    Alert.alert(
+      "Saved",
+      `Monthly subscription set to ${formatPeso(checked.payload.monthlyPricePhp)}.`
+    );
     void load();
   };
 
   const handleToggleSubscriptionPause = (currentlyPaused: boolean) => {
     const verb = currentlyPaused ? "Resume" : "Pause";
-    const nextStatus = currentlyPaused ? "active" : "paused";
     Alert.alert(
       `${verb} subscription?`,
       currentlyPaused
@@ -316,21 +316,45 @@ export default function TenantEditorScreen() {
           style: currentlyPaused ? "default" : "destructive",
           onPress: async () => {
             setIsSubBusy(true);
-            const { error } = await supabase
-              .from("tenant_subscriptions")
-              .upsert(
-                {
-                  tenant_id: id,
-                  status: nextStatus,
-                  updated_at: new Date().toISOString(),
-                },
-                { onConflict: "tenant_id" }
-              );
+            const result = await callBridge<unknown>("set-paused", {
+              tenantId: id,
+              paused: !currentlyPaused,
+            });
             setIsSubBusy(false);
-            if (error) {
-              Alert.alert("Update failed", error.message);
+            if (!result.ok) {
+              Alert.alert("Update failed", result.error);
               return;
             }
+            void load();
+          },
+        },
+      ]
+    );
+  };
+
+  const handleSetActive = (next: boolean) => {
+    Alert.alert(
+      next ? "Switch this store on?" : "Switch this store off?",
+      next
+        ? "Its storefront and admin come back online."
+        : "Its storefront goes offline until you switch it back on. Nothing is deleted; deleting a store stays on the web.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: next ? "Switch on" : "Switch off",
+          style: next ? "default" : "destructive",
+          onPress: async () => {
+            setIsSubBusy(true);
+            const result = await callBridge<unknown>("set-active", {
+              tenantId: id,
+              isActive: next,
+            });
+            setIsSubBusy(false);
+            if (!result.ok) {
+              Alert.alert("Update failed", result.error);
+              return;
+            }
+            setValues((current) => (current ? { ...current, is_active: next } : current));
             void load();
           },
         },
@@ -482,6 +506,17 @@ export default function TenantEditorScreen() {
             </View>
           );
         })()}
+        <StoreManagePanel
+          tenantId={tenant.id}
+          storeName={values.name}
+          monthlyPricePhp={
+            typeof subscription?.monthly_price_php === "number"
+              ? subscription.monthly_price_php
+              : DEFAULT_MONTHLY_PRICE_PHP
+          }
+          billingAnchorDate={subscription?.billing_anchor_date ?? null}
+          onChanged={() => void load()}
+        />
         <View style={styles.card}>
           <View style={styles.logoRow}>
             <TenantLogo
@@ -575,11 +610,13 @@ export default function TenantEditorScreen() {
                     : toggle.description
                 }
                 value={values[toggle.key]}
-                disabled={blocked}
+                disabled={blocked || (toggle.key === "is_active" && isSubBusy)}
                 onChange={(next) =>
-                  setValues((current) =>
-                    current ? applyFeatureToggle(current, toggle.key, next) : current
-                  )
+                  toggle.key === "is_active"
+                    ? handleSetActive(next)
+                    : setValues((current) =>
+                        current ? applyFeatureToggle(current, toggle.key, next) : current
+                      )
                 }
               />
             );
@@ -719,10 +756,13 @@ export default function TenantEditorScreen() {
               </View>
             ))
           )}
-          <Text style={styles.note}>
-            Adding, removing and password resets need the service-role bridge —
-            use the web console for now.
-          </Text>
+          <TouchableOpacity
+            style={styles.secondaryButton}
+            onPress={() => router.push(`/(superadmin)/tenant-team/${id}` as Href)}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.secondaryButtonText}>Manage store logins</Text>
+          </TouchableOpacity>
         </View>
       ) : null}
 

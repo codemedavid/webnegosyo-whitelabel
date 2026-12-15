@@ -37,19 +37,45 @@ describe('extractBearerToken', () => {
 })
 
 describe('SUPERADMIN_BRIDGE_ACTIONS', () => {
-  it('exposes exactly the operations that need the service role', () => {
-    // Anything reachable under the caller's own RLS grant must NOT be here —
-    // the app talks to Supabase directly for those.
+  it('exposes exactly the wired operations', () => {
+    // Anything added here becomes callable by a signed-in superadmin's app, so
+    // a new name must be a deliberate change to this list.
     expect(Object.keys(SUPERADMIN_BRIDGE_ACTIONS).sort()).toEqual([
+      'activity-report',
+      'change-history',
+      'collections',
       'convex-deploy',
+      'invite-create',
+      'invite-paid-customer',
+      'invite-revoke',
+      'invites-list',
+      'lead-setup-link',
+      'mark-paid',
       'mcp-key-create',
       'mcp-key-revoke',
       'mcp-keys-list',
+      'paid-customers',
       'parse-menu',
+      'payments',
+      'receipt-link',
+      'receipt-upload-url',
+      'set-active',
+      'set-billing-anchor',
+      'set-limits',
+      'set-paused',
+      'set-price',
       'staff-create',
+      'staff-list',
       'staff-remove',
       'staff-reset-password',
+      'staff-set-owner',
+      'tenant-create',
     ])
+  })
+
+  it('has no action that deletes a store', () => {
+    // Deleting stays on the web console (JAD, 2026-12-15).
+    expect(Object.keys(SUPERADMIN_BRIDGE_ACTIONS).some((name) => /delete/.test(name))).toBe(false)
   })
 
   it('declares the required fields for every action', () => {
@@ -110,6 +136,10 @@ describe('validateBridgePayload', () => {
 
   it('accepts an action that requires no fields', () => {
     expect(validateBridgePayload('mcp-keys-list', {})).toEqual({ ok: true })
+  })
+
+  it('treats false as present for a boolean switch', () => {
+    expect(validateBridgePayload('set-paused', { tenantId: 't1', paused: false })).toEqual({ ok: true })
   })
 
   it('requires both tenant and user for a staff removal', () => {

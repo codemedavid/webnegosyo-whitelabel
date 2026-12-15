@@ -41,6 +41,8 @@ export interface PaymentRow {
   reference: string | null
   recorded_by: string | null
   note: string | null
+  /** Private receipt photo (`<tenant_id>/<uuid>.<ext>`), checked by the caller; absent when none. */
+  receipt_path?: string | null
 }
 
 export interface SubscriptionStore {
@@ -60,6 +62,8 @@ export interface MarkPaidInput {
   note?: string | null
   /** The superadmin writing it down. */
   recordedBy?: string | null
+  /** A receipt photo already uploaded and checked by the caller. */
+  receiptPath?: string | null
 }
 
 export interface MarkPaidResult {
@@ -128,6 +132,7 @@ export async function markPaid(
     reference: nullableText(input.reference),
     recorded_by: nullableText(input.recordedBy),
     note: nullableText(input.note),
+    ...(input.receiptPath ? { receipt_path: input.receiptPath } : {}),
   })
 
   await store.upsertSubscription(tenantId, {

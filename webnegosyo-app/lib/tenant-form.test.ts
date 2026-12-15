@@ -163,6 +163,12 @@ describe("toUpdatePayload", () => {
     });
   });
 
+  it("leaves is_active to the audited set-active action", () => {
+    expect(toUpdatePayload({ ...baseValues(), is_active: false })).not.toHaveProperty(
+      "is_active"
+    );
+  });
+
   it("parses numeric strings back into numbers", () => {
     const payload = toUpdatePayload({
       ...baseValues(),

@@ -44,6 +44,8 @@ export interface StoreOnboarding {
   error: string | null
   attempts: number
   launchRequestedAt: string | null
+  /** When the set-up link stops opening the wizard; null = no expiry (pre-expiry links). */
+  tokenExpiresAt?: string | null
   createdAt: string
   /** Bumped by trigger on every write — the build's heartbeat. */
   updatedAt: string
@@ -61,12 +63,29 @@ interface OnboardingRow {
   error: string | null
   attempts: number
   launch_requested_at: string | null
+  token_expires_at?: string | null
   created_at: string
   updated_at: string
 }
 
-const COLUMNS =
+const LEGACY_COLUMNS =
   'id, checkout_lead_id, tenant_id, status, input, assets, steps, summary, error, attempts, launch_requested_at, created_at, updated_at'
+const COLUMNS = `${LEGACY_COLUMNS}, token_expires_at`
+
+/**
+ * Code ships before its migration is applied, if only for a moment, and
+ * PostgREST rejects a WHOLE query that names a missing column. These two codes
+ * mean "token_expires_at does not exist yet": undefined_column on a select,
+ * PGRST204 (not in the schema cache) on a write. The read/write is then
+ * repeated without it, which is exactly what it meant before expiry existed.
+ */
+function isMissingExpiryColumn(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false
+  return (
+    (error.code === '42703' || error.code === 'PGRST204') &&
+    (error.message ?? '').includes('token_expires_at')
+  )
+}
 
 // The generated types do not know this table until they are regenerated, so
 // the table handle is reached through an untyped view of the client.
@@ -87,6 +106,7 @@ function toOnboarding(row: OnboardingRow): StoreOnboarding {
     error: row.error,
     attempts: row.attempts,
     launchRequestedAt: row.launch_requested_at,
+    tokenExpiresAt: row.token_expires_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -97,7 +117,10 @@ async function selectOne(
   column: 'token_hash' | 'id' | 'checkout_lead_id' | 'tenant_id',
   value: string,
 ): Promise<StoreOnboarding | null> {
-  const { data, error } = await table(client).select(COLUMNS).eq(column, value).maybeSingle()
+  let { data, error } = await table(client).select(COLUMNS).eq(column, value).maybeSingle()
+  if (isMissingExpiryColumn(error)) {
+    ;({ data, error } = await table(client).select(LEGACY_COLUMNS).eq(column, value).maybeSingle())
+  }
   if (error) throw new Error(`Store set-up could not be read: ${error.message}`)
   return data ? toOnboarding(data as OnboardingRow) : null
 }
@@ -107,18 +130,40 @@ export const findOnboardingById = (client: SupabaseClient, id: string) => select
 export const findOnboardingByLead = (client: SupabaseClient, leadId: string) => selectOne(client, 'checkout_lead_id', leadId)
 export const findOnboardingByTenant = (client: SupabaseClient, tenantId: string) => selectOne(client, 'tenant_id', tenantId)
 
-export async function createOnboarding(client: SupabaseClient, leadId: string, tokenHash: string): Promise<string> {
-  const { data, error } = await table(client)
-    .insert({ checkout_lead_id: leadId, token_hash: tokenHash })
+export async function createOnboarding(
+  client: SupabaseClient,
+  leadId: string,
+  tokenHash: string,
+  tokenExpiresAt: string | null = null,
+): Promise<string> {
+  let { data, error } = await table(client)
+    .insert({ checkout_lead_id: leadId, token_hash: tokenHash, token_expires_at: tokenExpiresAt })
     .select('id')
     .single()
+  if (isMissingExpiryColumn(error)) {
+    ;({ data, error } = await table(client)
+      .insert({ checkout_lead_id: leadId, token_hash: tokenHash })
+      .select('id')
+      .single())
+  }
   if (error || !data) throw new Error(`Store set-up could not be started: ${error?.message ?? 'no row'}`)
   return (data as { id: string }).id
 }
 
 /** A fresh link for a buyer who lost theirs; the old one stops working. */
-export async function rotateOnboardingToken(client: SupabaseClient, id: string, tokenHash: string): Promise<void> {
-  const { data, error } = await table(client).update({ token_hash: tokenHash }).eq('id', id).select('id')
+export async function rotateOnboardingToken(
+  client: SupabaseClient,
+  id: string,
+  tokenHash: string,
+  tokenExpiresAt: string | null = null,
+): Promise<void> {
+  let { data, error } = await table(client)
+    .update({ token_hash: tokenHash, token_expires_at: tokenExpiresAt })
+    .eq('id', id)
+    .select('id')
+  if (isMissingExpiryColumn(error)) {
+    ;({ data, error } = await table(client).update({ token_hash: tokenHash }).eq('id', id).select('id'))
+  }
   if (error || !data?.length) throw new Error(`Set-up link could not be renewed: ${error?.message ?? 'not found'}`)
 }
 

@@ -87,6 +87,8 @@ export default function SuperadminLayout() {
           the nav guardrail test can verify the registry matches the layout. */}
       <Tabs.Screen name="dashboard" options={tabOptions("dashboard")} />
       <Tabs.Screen name="tenants" options={tabOptions("tenants")} />
+      <Tabs.Screen name="collect" options={tabOptions("collect")} />
+      <Tabs.Screen name="activity" options={tabOptions("activity")} />
       <Tabs.Screen name="leads" options={tabOptions("leads")} />
       <Tabs.Screen name="settings" options={tabOptions("settings")} />
       {/* Detail screens — reachable by push, never tabs. */}
@@ -95,6 +97,10 @@ export default function SuperadminLayout() {
         options={{ href: null, title: "Restaurant" }}
       />
       <Tabs.Screen name="lead/[id]" options={{ href: null, title: "Lead" }} />
+      <Tabs.Screen name="payment/[id]" options={{ href: null, title: "Record payment" }} />
+      <Tabs.Screen name="links" options={{ href: null, title: "Set-up links" }} />
+      <Tabs.Screen name="tenant-new" options={{ href: null, title: "New store" }} />
+      <Tabs.Screen name="tenant-team/[id]" options={{ href: null, title: "Store logins" }} />
     </Tabs>
   );
 }

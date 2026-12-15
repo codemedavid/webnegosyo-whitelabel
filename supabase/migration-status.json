@@ -36,6 +36,11 @@
       "status": "retired",
       "gate": "NEVER apply (owner, 2026-11-16, docs/plans/2026-11-16-inventory-trim.md item 2). The manager PIN for block-store oversells stays on the register (/api/pos/stock-clearance judges and verifies, writes nothing); the database half (pos_stock_clearances + triggers on every orders/order_items insert) was dropped before it went live. Kept as history only.",
       "checkedOn": "2026-11-16"
+    },
+    "20261215120000_superadmin_audit_receipts_setup_expiry.sql": {
+      "status": "pending",
+      "gate": "Apply with the super admin client management change (branch feat/superadmin-client-management), after its Security review. Additive only: new platform_audit_log table (service role only), nullable subscription_payments.receipt_path, private subscription-receipts bucket, nullable store_onboardings.token_expires_at. The web code reads token_expires_at with a fallback, so deploying the code first is safe; apply before relying on the change history or receipt photos.",
+      "checkedOn": "2026-12-15"
     }
   },
   "expected": {

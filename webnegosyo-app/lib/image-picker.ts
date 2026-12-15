@@ -75,7 +75,7 @@ export function toPickedImage(
  * `{ status: "unavailable" }` rather than throwing at screen import time.
  */
 async function pickImage(
-  aspect: [number, number],
+  aspect: [number, number] | null,
   fallbackFileName: string
 ): Promise<PickImageOutcome> {
   try {
@@ -89,8 +89,8 @@ async function pickImage(
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       quality: 0.8,
-      allowsEditing: true,
-      aspect,
+      // null = keep the whole picture (a payment screenshot is tall).
+      ...(aspect ? { allowsEditing: true, aspect } : { allowsEditing: false }),
     });
 
     if (result.canceled || !result.assets?.[0]) {
@@ -127,4 +127,12 @@ export function pickLogoImage(): Promise<PickImageOutcome> {
  */
 export function pickQrImage(): Promise<PickImageOutcome> {
   return pickImage([1, 1], QR_FILE_NAME);
+}
+
+/**
+ * Pick a payment receipt (a GCash or bank screenshot). Not cropped: the
+ * reference number and amount can be anywhere on a tall screenshot.
+ */
+export function pickReceiptImage(): Promise<PickImageOutcome> {
+  return pickImage(null, "receipt.jpg");
 }

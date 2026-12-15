@@ -14,7 +14,9 @@ jest.mock('@/lib/checkout-leads/checkout-leads-service', () => ({
   createPaidCheckoutLead: (...args: unknown[]) => createPaidCheckoutLead(...args),
 }))
 jest.mock('@/lib/checkout-leads/platform-payment-methods-service', () => ({}))
-jest.mock('@/lib/platform-staff/guard', () => ({ requirePlatformPermission: async () => {} }))
+jest.mock('@/lib/platform-staff/guard', () => ({
+  requirePlatformPermission: async () => ({ user: { id: 'superadmin-1' } }),
+}))
 jest.mock('@/lib/posthog', () => ({ captureCheckoutLeadCreated: async () => {} }))
 jest.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({

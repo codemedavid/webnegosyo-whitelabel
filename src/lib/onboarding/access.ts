@@ -4,7 +4,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/database'
-import { hashOnboardingToken, isWellFormedOnboardingToken } from './token'
+import { hashOnboardingToken, isOnboardingLinkOpen, isWellFormedOnboardingToken } from './token'
 import { findOnboardingByTokenHash, type StoreOnboarding } from './repository'
 import { buildOnboardingView, type OnboardingView } from './view'
 import { loadFirstWeekPlan } from './first-week-data'
@@ -26,9 +26,16 @@ function withShareUrl(view: OnboardingView): OnboardingView {
 
 type AdminClient = SupabaseClient<Database>
 
+/**
+ * The set-up a link opens, or null — for a malformed, unknown or EXPIRED link.
+ * Every wizard page and API route reads through here, so an expired link is
+ * refused everywhere at once (the same "not found" a wrong link gets).
+ */
 export async function findOnboardingForToken(admin: AdminClient, token: unknown): Promise<StoreOnboarding | null> {
   if (!isWellFormedOnboardingToken(token)) return null
-  return findOnboardingByTokenHash(admin, hashOnboardingToken(token))
+  const onboarding = await findOnboardingByTokenHash(admin, hashOnboardingToken(token))
+  if (!onboarding || !isOnboardingLinkOpen(onboarding)) return null
+  return onboarding
 }
 
 export async function loadOnboardingView(admin: AdminClient, onboarding: StoreOnboarding): Promise<OnboardingView> {

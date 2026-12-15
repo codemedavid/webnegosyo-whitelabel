@@ -21,6 +21,8 @@ describe("SUPERADMIN_TABS registry", () => {
     expect(SUPERADMIN_TAB_NAMES).toEqual([
       "dashboard",
       "tenants",
+      "collect",
+      "activity",
       "leads",
       "settings",
     ]);
@@ -86,6 +88,19 @@ describe("superadmin screens", () => {
     "declares %s in the superadmin layout",
     (name) => {
       expect(readSuperadminFile("_layout.tsx")).toContain(`name="${name}"`);
+    }
+  );
+});
+
+describe("superadmin detail screens", () => {
+  // Pushed, never tabs: each needs `href: null` or it shows in the tab bar.
+  it.each(["tenant/[id]", "lead/[id]", "payment/[id]", "links", "tenant-new", "tenant-team/[id]"])(
+    "hides %s from the tab bar",
+    (name) => {
+      const layout = readSuperadminFile("_layout.tsx");
+      const at = layout.indexOf(`name="${name}"`);
+      expect(at).toBeGreaterThan(-1);
+      expect(layout.slice(at, at + 120)).toContain("href: null");
     }
   );
 });
