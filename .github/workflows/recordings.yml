@@ -15,7 +15,7 @@ name: Recordings
 on:
   pull_request:
     paths:
-      - 'src/app/[[]tenant]/login/**'
+      - 'src/app/*/login/**'
       - 'src/components/auth/**'
       - 'src/lib/admin-login/**'
       - 'src/lib/admin-password-reset/**'
@@ -53,7 +53,7 @@ jobs:
 
     steps:
       - name: Check staging secrets
-        id: secrets
+        id: staging
         run: |
           if [ -z "$NEXT_PUBLIC_SUPABASE_URL" ] || [ -z "$NEXT_PUBLIC_SUPABASE_ANON_KEY" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
             echo "::notice::No recording: add STAGING_SUPABASE_URL, STAGING_SUPABASE_ANON_KEY and STAGING_SUPABASE_SERVICE_ROLE_KEY to the repository's Actions secrets."
@@ -63,11 +63,11 @@ jobs:
           fi
 
       - name: Checkout
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.staging.outputs.ready == 'true'
         uses: actions/checkout@v4
 
       - name: Setup Node.js
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.staging.outputs.ready == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -75,34 +75,34 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.staging.outputs.ready == 'true'
         run: npm ci
 
       - name: One-run password for the QA accounts
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.staging.outputs.ready == 'true'
         run: |
           pw="Qa-$(openssl rand -hex 16)"
           echo "::add-mask::$pw"
           echo "QA_LOGIN_PASSWORD=$pw" >> "$GITHUB_ENV"
 
       - name: Seed fake QA stores and accounts on staging
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.staging.outputs.ready == 'true'
         run: npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts
 
       - name: next build
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.staging.outputs.ready == 'true'
         run: npm run build
 
       - name: Install Chromium
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.staging.outputs.ready == 'true'
         run: npx playwright install --with-deps chromium
 
       - name: Record
-        if: steps.secrets.outputs.ready == 'true'
+        if: steps.staging.outputs.ready == 'true'
         run: npx playwright test -c playwright.recordings.config.ts
 
       - name: Upload recordings
-        if: always() && steps.secrets.outputs.ready == 'true'
+        if: always() && steps.staging.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: recordings
