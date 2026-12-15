@@ -13,6 +13,13 @@ appId: com.webnegosyo.admin
     text: "Continue"
     optional: true
 
+# A fresh device (like Expo's cloud emulator) starts signed out. Sign in once;
+# later flows keep the session, so this is skipped.
+- runFlow:
+    when:
+      visible: "Log in"
+    file: sign-in.yaml
+
 # The bar never changes shape: Home · Orders · POS · Reports · Manage. Tabs are
 # addressed by their label; the accessibility role suffix varies by platform.
 - tapOn:
