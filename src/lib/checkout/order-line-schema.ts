@@ -8,7 +8,7 @@
  * screen, so it must only ever fire on a request no real cart produces.
  *
  * Money is validated for SHAPE only. A price that passes is still just a claim:
- * `resolveOrderLinePrice` floors it and the subtotal is always re-derived.
+ * `resolveOrderLinePrice` charges today's price instead and the subtotal is always re-derived.
  */
 
 import { z } from 'zod'

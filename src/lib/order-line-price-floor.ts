@@ -2,7 +2,7 @@
  * What the server will charge for one order line.
  *
  * A submitted price cannot be trusted — anyone can post JSON — so
- * `createOrderAction` floors every line at the price the database says. The
+ * `createOrderAction` charges every line the price the database says. The
  * floor is both the protection and the hazard: computed from a price the
  * customer was never shown, it silently OVERCHARGES, and they find out on the
  * receipt.
@@ -71,10 +71,14 @@ const round = (value: number): number => Math.round(value * 100) / 100
  * the caller from the dish's own JSON (see `order-line-modifier-pricing.ts`).
  * It may be negative ("No rice −₱10"); the floor never drops below zero.
  *
- * The submitted price is only ever a claim that can RAISE the charge. Anything
- * that is not a finite, non-negative number is refused — `NaN < floor` is
- * false, which is how a NaN price once walked straight past this check. The
- * submitted subtotal is never used: it is always `price × quantity`.
+ * The customer pays TODAY's price, whatever the browser sent. A saved cart can
+ * carry an older, higher price (a sale that started, an option that got
+ * cheaper, an add-on the dish no longer has), and that price used to be kept
+ * because "above the floor" was accepted; the owner's call (2026-12-15) is that
+ * the customer pays the current menu price. The submitted price is still
+ * validated — anything that is not a finite, non-negative number is refused —
+ * but it never sets the charge. The submitted subtotal is never used: it is
+ * always `price × quantity`.
  */
 export function resolveOrderLinePrice(
   line: OrderLinePriceInput,
@@ -94,7 +98,9 @@ export function resolveOrderLinePrice(
     return { ok: false, error: `Invalid quantity for ${line.menu_item_name}` }
   }
 
-  if (!isFiniteNonNegative(line.price)) {
+  // A forged price past any real menu is refused as bad input, even though the
+  // submitted price no longer sets the charge.
+  if (!isFiniteNonNegative(line.price) || line.price > MAX_LINE_PRICE) {
     return { ok: false, error: `Invalid price for ${line.menu_item_name}` }
   }
 
@@ -118,8 +124,9 @@ export function resolveOrderLinePrice(
     return { ok: false, error: `${line.menu_item_name} could not be priced.` }
   }
 
-  // Above the floor is accepted — the customer only ever overpays themselves.
-  const price = round(toCentavos(line.price) < toCentavos(floor) ? floor : line.price)
+  // Today's price, in whole centavos. A higher submitted price is a stale cart,
+  // not a reason to charge more; a lower one is not a reason to charge less.
+  const price = round(toCentavos(floor) / 100)
 
   if (price > MAX_LINE_PRICE) {
     return { ok: false, error: `Price exceeds maximum for ${line.menu_item_name}` }
