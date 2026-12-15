@@ -74,7 +74,7 @@ staff see everything, as before.
 
 ## QA
 
-Seed: `npx tsx scripts/seed/admin-login-qa.ts` (staging or local only; `--dry-run`, `--teardown`,
+Seed: `npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts` (staging or local only; `--dry-run`, `--teardown`,
 `--recovery-link=<account>`). Accounts and stores match `tests/seeders/admin-login.ts`.
 
 Walk-through:

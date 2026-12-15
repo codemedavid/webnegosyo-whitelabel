@@ -65,10 +65,10 @@ Fake stores and accounts for the admin login and password reset (`QA Login Cafe`
 branches, `QA Login Bistro`). Staging or local Supabase only; the live project is refused.
 
 ```bash
-npx tsx scripts/seed/admin-login-qa.ts --dry-run
-npx tsx scripts/seed/admin-login-qa.ts
-npx tsx scripts/seed/admin-login-qa.ts --recovery-link=cafeOwner   # prints a single-use reset link
-npx tsx scripts/seed/admin-login-qa.ts --teardown
+npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts --dry-run
+npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts
+npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts --recovery-link=cafeOwner   # prints a single-use reset link
+npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts --teardown
 ```
 
 See `docs/plans/2026-12-15-admin-login-improvements.md` for the QA walk-through.

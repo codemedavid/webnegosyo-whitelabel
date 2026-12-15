@@ -1,10 +1,10 @@
 /**
  * QA seed for the admin login and password reset (staging or local ONLY).
  *
- *   npx tsx scripts/seed/admin-login-qa.ts --dry-run                 # print the plan only
- *   npx tsx scripts/seed/admin-login-qa.ts                           # write (idempotent)
- *   npx tsx scripts/seed/admin-login-qa.ts --teardown                # delete everything it made
- *   npx tsx scripts/seed/admin-login-qa.ts --recovery-link=cafeOwner # print a reset link for one account
+ *   npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts --dry-run                 # print the plan only
+ *   npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts                           # write (idempotent)
+ *   npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts --teardown                # delete everything it made
+ *   npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts --recovery-link=cafeOwner # print a reset link for one account
  *
  * Creates two fake stores (QA Login Cafe with Makati and Cebu branches, and
  * QA Login Bistro) and the accounts in tests/seeders/admin-login.ts. Every
