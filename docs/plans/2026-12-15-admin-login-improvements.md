@@ -1,43 +1,15 @@
 # Admin login improvements (2026-12-15)
 
-Four changes to how restaurant owners and staff sign in to their store admin.
+Changes to how restaurant owners and staff sign in to their store admin. Forgot password is
+held back (see 1); this release ships 2, 3 and 4.
 
-## 1. Forgot password (web and merchant app)
+## 1. Forgot password: held back from this release
 
-- Web: "Forgot password?" on `/<slug>/login` opens `/<slug>/login/forgot`. The emailed link opens
-  `/<slug>/login/confirm`, which spends the token and sends the person to `/<slug>/login/reset`.
-- App: "Forgot password?" on the sign-in screen opens `forgot-password`, which calls
-  `POST /api/admin-auth/password-reset`. The store is found from the email; the person finishes on
-  the web page the email opens, then signs in on the phone.
-
-Security properties:
-
-- Same answer for every well-formed email, and the lookup and send run after the response
-  (`after()`), so neither the text nor the timing shows whether an account exists.
-- Only `app_users.role = 'admin'` rows of an active store get mail, and only when exactly one row
-  matches. A store's page mails only that store's accounts. Superadmin and platform staff never get
-  a store reset link (they keep the platform's own recovery).
-- Rate limits: 10 requests per IP per 15 minutes, 3 per email per hour (the key is a hash, never the
-  address), 10 password changes per IP per 15 minutes.
-- The link is single use and expires on the project's OTP expiry (`verifyOtp` with `token_hash`).
-  Links work on any device (no PKCE verifier needed).
-- Confirm checks the account belongs to that store, then sets a signed httpOnly 15-minute marker
-  cookie (`wn_admin_pw_reset`, path `/<slug>/login`). The reset page and action need the session,
-  the marker and store membership, so an ordinary signed-in session cannot change the password
-  without the current one. The marker is cleared after a change.
-- Signing key: `ADMIN_RESET_MARKER_SECRET`, falling back to `SUPABASE_SERVICE_ROLE_KEY`.
-
-### Supabase settings (staging first; live only after the owner's OK)
-
-1. Auth > Email Templates > Reset Password: the link must be
-   `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery`
-   (the default `{{ .ConfirmationURL }}` uses the PKCE flow, which breaks on another device).
-2. Auth > URL Configuration > Redirect URLs: add `<platform origin>/**` (every link uses the
-   platform origin, never a custom domain).
-3. Auth > Providers > Email: OTP expiry 3600 seconds or less; minimum password length 8 or more;
-   turn on the leaked-password check if the plan has it.
-4. Auth > Rate Limits: check the email send limit, and set custom SMTP so mail is not limited to
-   team members.
+The owner asked to run QA first and leave forgot password out for now (2026-12-16): real reset
+emails need Supabase email settings (template, redirect URLs, SMTP) before restaurants can get
+them. The full feature (web pages, app screen, API, tests, security notes and the Supabase
+settings list) is kept on branch `feat/admin-forgot-password` to bring back later. This release
+has no "Forgot password?" link and no reset routes.
 
 ## 2. Not-authorized message and signed-in redirect
 
@@ -60,10 +32,6 @@ staff see everything, as before.
 
 ## Known limits
 
-- Accounts with an empty `app_users.email` get no reset email (fails closed). Check staging with a
-  read-only count of `role = 'admin' and email is null`.
-- Other signed-in devices stay signed in after a reset (global sign-out is avoided because it ends
-  MCP sessions).
 - A desktop offline cache saved by an older version has no branch, so it shows the whole store until
   the next online sign-in.
 - Branch filtering on the desktop is in the app; Convex order reads themselves are not branch-scoped
@@ -74,18 +42,15 @@ staff see everything, as before.
 
 ## QA
 
-Seed: `npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts` (staging or local only; `--dry-run`, `--teardown`,
-`--recovery-link=<account>`). Accounts and stores match `tests/seeders/admin-login.ts`.
+Seed: `npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts` (staging or local only; `--dry-run`, `--teardown`;
+set `QA_LOGIN_PASSWORD` to sign in with the accounts). Accounts and stores match `tests/seeders/admin-login.ts`.
 
 Walk-through:
 
-1. Bistro owner signs in on `/qa-login-cafe/login` → refused with the new message.
-2. Cafe owner on `/qa-login-cafe/login/forgot` → generic message; same message for
-   `nobody@webnegosyo.test` and for the Bistro owner's address.
-3. `--recovery-link=cafeOwner` → open it → set a new password → lands in the admin. Open the same
-   link again → "expired or already used".
-4. Open `/qa-login-cafe/login/reset` directly while signed in normally → "This link has expired".
-5. Already signed in as Cafe owner, open `/qa-login-cafe/login` → goes to the admin.
-6. Phone app: Forgot password? → enter the Cafe owner's address → generic message.
-7. Desktop POS as `cashier+makati@webnegosyo.test` → only Makati orders, no chime or print for Cebu.
-8. Six fast requests for one address → the fourth is refused with a wait time.
+1. `/qa-login-cafe/login` and `/qa-login-bistro/login` → each shows its own logo or initial, name
+   and colour, and no "Forgot password?" link (web and phone app).
+2. Bistro owner signs in on `/qa-login-cafe/login` → refused with the new message.
+3. Cafe owner signed in, opens `/qa-login-bistro/admin` → Bistro login with "can't open this store".
+4. Already signed in as Cafe owner, open `/qa-login-cafe/login` → goes to the admin.
+5. `/qa-login-cafe/login/forgot`, `/login/reset` and `/login/confirm` → not found.
+6. Desktop POS as `cashier+makati@webnegosyo.test` → only Makati orders, no chime or print for Cebu.

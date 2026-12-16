@@ -11,8 +11,8 @@ interface TenantAuthShellProps {
 }
 
 /**
- * The frame every store sign-in screen shares (login, forgot password, choose
- * a new password): the store's own logo and colour, so an owner or cashier
+ * The frame for a store's sign-in screen: the store's own logo and colour,
+ * so an owner or cashier
  * can see at a glance that this is their store's page.
  */
 export function TenantAuthShell({ branding, title, description, children, footer }: TenantAuthShellProps) {

@@ -1,5 +1,5 @@
 /**
- * Fake store accounts for the admin login and password reset tests.
+ * Fake store accounts for the admin login tests.
  *
  * Two stores, so tenant separation can be checked: "QA Login Cafe" (two
  * branches) and "QA Login Bistro". Every address is on `webnegosyo.test`, a
@@ -117,7 +117,7 @@ export const SEED_ACCOUNTS = {
     permissions: ['orders'],
     platformPermissions: ['stores.view'],
   },
-  /** An older account whose `app_users.email` was never filled: it gets no reset email (fails closed). */
+  /** An older account whose `app_users.email` was never filled. */
   cafeLegacyNoEmail: {
     key: 'cafeLegacyNoEmail',
     userId: '00000000-0000-4000-8000-0000000a0007',

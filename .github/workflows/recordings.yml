@@ -18,7 +18,6 @@ on:
       - 'src/app/*/login/**'
       - 'src/components/auth/**'
       - 'src/lib/admin-login/**'
-      - 'src/lib/admin-password-reset/**'
       - 'e2e/recordings/**'
       - 'playwright.recordings.config.ts'
       - 'scripts/seed/admin-login-qa.ts'
@@ -42,7 +41,7 @@ jobs:
       NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
-      # Every link the app builds (password reset included) stays on this runner.
+      # Every link the app builds stays on this runner.
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       # PLACEHOLDERS, as in tests.yml: the build only checks these are set.
       NEXT_PUBLIC_IMAGEKIT_URL_ENDPOINT: https://ik.imagekit.io/ci-placeholder
@@ -107,9 +106,8 @@ jobs:
           {
             echo "## Recordings (staging, fake QA stores)"
             echo "Download the **recordings** artifact below. One video per test:"
-            echo "1. Branded login page: QA Login Cafe and QA Login Bistro each show their own name and colours."
+            echo "1. Branded login page: QA Login Cafe and QA Login Bistro each show their own name and colours, with no Forgot password link in this release."
             echo "2. Refused account: the cafe owner opens the bistro's admin and sees why it was refused; the cafe login then goes straight to its admin."
-            echo "3. Forgot password: request a link, open it, set a new password, the link can't be used twice, sign in with the new password."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload recordings

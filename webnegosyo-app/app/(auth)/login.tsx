@@ -175,17 +175,6 @@ export default function LoginScreen() {
               onChangeText={setPassword}
               secureTextEntry
             />
-            <TouchableOpacity
-              style={styles.forgot}
-              onPress={() =>
-                router.push({ pathname: "/(auth)/forgot-password", params: email.trim() ? { email: email.trim() } : {} })
-              }
-              disabled={isLoading}
-              accessibilityRole="link"
-              hitSlop={8}
-            >
-              <Text style={styles.forgotText}>Forgot password?</Text>
-            </TouchableOpacity>
           </View>
           <TouchableOpacity
             style={[styles.button, isLoading && styles.buttonDisabled]}
@@ -249,8 +238,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.separator,
   },
-  forgot: { alignSelf: "flex-end", paddingVertical: spacing.xs, marginRight: spacing.xs },
-  forgotText: { ...typography.caption, color: colors.accent, fontWeight: "700" },
   button: {
     backgroundColor: colors.primary,
     borderRadius: radius.full,

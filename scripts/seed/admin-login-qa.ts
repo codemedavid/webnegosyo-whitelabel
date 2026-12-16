@@ -1,10 +1,9 @@
 /**
- * QA seed for the admin login and password reset (staging or local ONLY).
+ * QA seed for the admin login (staging or local ONLY).
  *
  *   npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts --dry-run                 # print the plan only
  *   npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts                           # write (idempotent)
  *   npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts --teardown                # delete everything it made
- *   npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts --recovery-link=cafeOwner # print a reset link for one account
  *
  * Creates two fake stores (QA Login Cafe with Makati and Cebu branches, and
  * QA Login Bistro) and the accounts in tests/seeders/admin-login.ts. Every
@@ -12,10 +11,6 @@
  *
  * Accounts get a random password nobody knows. Set QA_LOGIN_PASSWORD in the
  * environment to give them all a known one instead (it is never printed).
- * `--recovery-link` asks Supabase for a recovery token without sending mail
- * and prints the confirm URL the email would carry, so QA can walk the reset
- * flow without an inbox. That URL signs in: keep it in your terminal, never
- * paste it into a chat or ticket.
  *
  * Refuses to run unless NEXT_PUBLIC_SUPABASE_URL is the staging project
  * (whitelabel-staging) or a local Supabase. The live project is refused by name.
@@ -23,8 +18,6 @@
 import { randomBytes } from 'crypto'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
-
-import { buildRecoveryRedirectUrl } from '@/lib/admin-password-reset/policy'
 
 import { SEED_ACCOUNTS, SEED_STORES, type SeedAccount } from '../../tests/seeders/admin-login'
 import { serviceClient } from './sample-demo-qa-lib'
@@ -36,7 +29,6 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'host.docker.int
 const args = process.argv.slice(2)
 const isDryRun = args.includes('--dry-run')
 const isTeardown = args.includes('--teardown')
-const recoveryFor = args.find((a) => a.startsWith('--recovery-link='))?.split('=')[1]
 
 /** Only staging or a local stack. Exported for the guard's unit test. */
 export function seedTargetProblem(rawUrl: string | undefined): string | null {
@@ -136,7 +128,7 @@ async function seed(db: SupabaseClient) {
   const users = await db.from('app_users').upsert(appUserRows(), { onConflict: 'user_id' }).select('user_id')
   if (users.error) throw new Error(`app_users: ${users.error.message}`)
   console.log(`  ✓ app_users: ${users.data.length}`)
-  console.log(shared ? 'Accounts use QA_LOGIN_PASSWORD.' : 'Accounts have random passwords: use --recovery-link to set one.')
+  console.log(shared ? 'Accounts use QA_LOGIN_PASSWORD.' : 'Accounts have random passwords: run again with QA_LOGIN_PASSWORD set to sign in with them.')
 }
 
 async function teardown(db: SupabaseClient) {
@@ -152,24 +144,11 @@ async function teardown(db: SupabaseClient) {
   console.log(`  ✓ tenants: deleted ${data.length}`)
 }
 
-async function printRecoveryLink(db: SupabaseClient, key: string) {
-  const account = accounts.find((a) => a.key === key)
-  if (!account?.tenantSlug) throw new Error(`No store account named "${key}". Try: ${accounts.filter((a) => a.tenantSlug).map((a) => a.key).join(', ')}`)
-  const origin = process.env.QA_APP_ORIGIN ?? 'http://localhost:3000'
-  const { data, error } = await db.auth.admin.generateLink({ type: 'recovery', email: authEmailOf(account) })
-  if (error || !data.properties?.hashed_token) throw new Error(`generateLink: ${error?.message ?? 'no token'}`)
-  const url = new URL(buildRecoveryRedirectUrl(origin, account.tenantSlug))
-  url.searchParams.set('token_hash', data.properties.hashed_token)
-  url.searchParams.set('type', 'recovery')
-  console.log(`Reset link for ${authEmailOf(account)} (single use, keep it out of chats):\n${url.toString()}`)
-}
-
 async function main() {
   const db = serviceClient()
   const problem = seedTargetProblem(process.env.NEXT_PUBLIC_SUPABASE_URL)
   if (problem) throw new Error(problem)
 
-  if (recoveryFor) return printRecoveryLink(db, recoveryFor)
   printPlan()
   if (isDryRun) return console.log('Dry run: nothing written.')
   await (isTeardown ? teardown(db) : seed(db))
