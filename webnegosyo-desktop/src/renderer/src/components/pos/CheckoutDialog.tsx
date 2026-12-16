@@ -6,6 +6,7 @@ import { useAuthStore } from '../../stores/auth-store'
 import { useSyncStore } from '../../stores/sync-store'
 import { useCartStore, type CartLine } from '../../stores/cart-store'
 import { formatPeso } from '../OrderCard'
+import { tillOutletContext, withOrderOutlet } from '../../lib/order-outlet'
 import type { Order, OrderItem, PosOrderPayload } from '../../../../shared/types'
 
 interface CheckoutDialogProps {
@@ -157,10 +158,14 @@ export function CheckoutDialog({ onClose, onToast }: CheckoutDialogProps): React
     // The background sync engine (mounted in App via useSyncEngine) replays it
     // to Convex when a connection is available; createOrder is idempotent on
     // clientOrderId, so re-syncing can never create duplicates.
+    // A branch cashier's sale is credited to their branch, so it shows on their
+    // own Orders screen (chime, auto-print) and in that branch's reports.
+    const session = useAuthStore.getState()
+    const outlet = tillOutletContext(session)
     const payload: PosOrderPayload = {
       customerName: trimmedName,
       customerContact: trimmedContact,
-      customerData: { name: trimmedName, source: 'pos' },
+      customerData: withOrderOutlet({ name: trimmedName, source: 'pos' }, outlet),
       total: cartTotal,
       orderType: orderTypeName,
       orderTypeId: selectedOrderType ? String(selectedOrderType.id) : undefined,

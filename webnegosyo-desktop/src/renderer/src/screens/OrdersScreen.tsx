@@ -29,7 +29,7 @@ interface Toast {
 }
 
 export function OrdersScreen(): React.JSX.Element {
-  const { tenantName, logout, role, isOwner, permissions, outletId } = useAuthStore()
+  const { tenantName, logout, role, isOwner, permissions, outletId, branchUnknown } = useAuthStore()
   // Restricted staff only see the tabs they were granted. Owners, superadmins,
   // and legacy admins (null permissions) see both.
   const caller = { role, isOwner, permissions }
@@ -38,9 +38,18 @@ export function OrdersScreen(): React.JSX.Element {
   const isOnline = useSyncStore((s) => s.isOnline)
   const pendingCount = useSyncStore((s) => s.pendingCount)
   const isSyncing = useSyncStore((s) => s.isSyncing)
-  const rawQueue = useQuery(getRealtimeQueueRef, {}) as Queue | undefined
   // A branch-only account sees, hears and auto-prints only its own branch's orders.
   const branchScope = useMemo(() => resolveBranchScope({ outletId, role, isOwner }), [outletId, role, isOwner])
+  // Ask Convex for the branch itself: it scans 500 orders per column for a
+  // branch instead of the 50 newest, so a busy store's other branches cannot
+  // crowd this one out. Store-wide accounts send no argument, exactly as before.
+  // While the branch is still unknown (old offline cache) the query waits.
+  const queueArgs = branchUnknown
+    ? 'skip'
+    : branchScope.kind === 'branch'
+      ? { outletId: branchScope.outletId }
+      : {}
+  const rawQueue = useQuery(getRealtimeQueueRef, queueArgs) as Queue | undefined
   const queue = useMemo(() => scopeQueue(branchScope, rawQueue), [branchScope, rawQueue])
   const [tab, setTab] = useState<'orders' | 'pos'>(canSeeOrders ? 'orders' : 'pos')
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)

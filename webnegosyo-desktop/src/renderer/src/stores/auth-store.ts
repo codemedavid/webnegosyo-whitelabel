@@ -16,6 +16,14 @@ interface AuthState {
   permissions: string[] | null
   /** Branch this account is confined to; null = the whole store. */
   outletId: string | null
+  /** That branch's name, for the sale's display snapshot; null when unknown. */
+  outletName: string | null
+  /**
+   * True while the session came from an offline cache written by an app
+   * version that did not record the branch. Until an online lookup fills it in,
+   * the Orders screen shows nothing rather than every branch's orders.
+   */
+  branchUnknown: boolean
   error: string | null
   login: (email: string, password: string) => Promise<void>
   restore: () => Promise<void>
@@ -41,6 +49,7 @@ async function resolveTenant(userId: string): Promise<{
   isOwner: boolean
   permissions: string[] | null
   outletId: string | null
+  outletName: string | null
 }> {
   const { data: appUser, error: appUserError } = await supabase
     .from('app_users')
@@ -63,6 +72,16 @@ async function resolveTenant(userId: string): Promise<{
     throw tenantError ?? new Error('Could not load your store. Please try again.')
   }
 
+  const outletId = ((appUser as { outlet_id?: string | null }).outlet_id as string | null) ?? null
+
+  // The account column is the boundary; the outlets row only supplies a label,
+  // so a failed lookup costs the name, never the confinement.
+  let outletName: string | null = null
+  if (outletId) {
+    const { data: outlet } = await supabase.from('outlets').select('name').eq('id', outletId).maybeSingle()
+    outletName = ((outlet as { name?: string | null } | null)?.name as string | null) ?? null
+  }
+
   return {
     tenantId: tenant.id as string,
     tenantSlug: tenant.slug as string,
@@ -72,9 +91,18 @@ async function resolveTenant(userId: string): Promise<{
     isOwner: Boolean((appUser as { is_owner?: boolean }).is_owner),
     permissions:
       ((appUser as { permissions?: string[] | null }).permissions as string[] | null) ?? null,
-    outletId: ((appUser as { outlet_id?: string | null }).outlet_id as string | null) ?? null,
+    outletId,
+    outletName,
   }
 }
+
+/** Store-wide accounts are never confined, so a missing branch field changes nothing for them. */
+function cacheLacksBranch(cached: { role?: string | null; isOwner?: boolean; outletId?: string | null }): boolean {
+  if (cached.role === 'superadmin' || cached.isOwner) return false
+  return !('outletId' in cached) || cached.outletId === undefined
+}
+
+let branchRetryListener: (() => void) | null = null
 
 export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
@@ -88,6 +116,8 @@ export const useAuthStore = create<AuthState>((set) => ({
   isOwner: false,
   permissions: null,
   outletId: null,
+  outletName: null,
+  branchUnknown: false,
   error: null,
 
   login: async (email, password) => {
@@ -110,6 +140,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         isAuthenticated: true,
         userId: data.user.id,
         ...tenant,
+        branchUnknown: false,
         error: null,
       })
     } catch (err) {
@@ -136,7 +167,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       window.api
         .setPosTenant({ userId: user.id, ...tenant, updatedAt: Date.now() })
         .catch(() => undefined)
-      set({ isLoading: false, isAuthenticated: true, userId: user.id, ...tenant })
+      set({ isLoading: false, isAuthenticated: true, userId: user.id, ...tenant, branchUnknown: false })
     } catch (error) {
       if (!isUnreachable(error)) {
         set({ isLoading: false, isAuthenticated: false, tenantId: null, convexUrl: null })
@@ -157,7 +188,19 @@ export const useAuthStore = create<AuthState>((set) => ({
           isOwner: cached.isOwner ?? false,
           permissions: cached.permissions ?? null,
           outletId: cached.outletId ?? null,
+          outletName: cached.outletName ?? null,
+          branchUnknown: cacheLacksBranch(cached),
         })
+        // A cache from before the branch was recorded cannot say which branch
+        // this account belongs to: look it up again as soon as we are online.
+        if (cacheLacksBranch(cached) && typeof window.addEventListener === 'function' && !branchRetryListener) {
+          branchRetryListener = () => {
+            if (branchRetryListener) window.removeEventListener('online', branchRetryListener)
+            branchRetryListener = null
+            void useAuthStore.getState().restore()
+          }
+          window.addEventListener('online', branchRetryListener)
+        }
         return
       }
       set({ isLoading: false, isAuthenticated: false })
@@ -178,6 +221,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       isOwner: false,
       permissions: null,
       outletId: null,
+      outletName: null,
+      branchUnknown: false,
       error: null,
     })
   },

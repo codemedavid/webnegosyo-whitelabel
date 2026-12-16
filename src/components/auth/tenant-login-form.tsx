@@ -85,7 +85,7 @@ export function TenantLoginForm({ tenantSlug, tenantId, redirect, unauthorized, 
 
       if (!isAuthorized) {
         await signOutThisDevice(supabase)
-        setError('You are not authorized to access this admin panel.')
+        setError("This account can't open this store. Sign in with an account for this store.")
         setIsLoading(false)
         return
       }
