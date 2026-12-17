@@ -17,6 +17,7 @@ import { formatPrice } from '@/lib/cart-utils'
 import { describeMenuAvailability, MENU_AVAILABILITY_LABEL } from '@/lib/inventory/menu-availability'
 import type { AdminMenuListItem } from '@/lib/queries/admin-menu-list'
 import type { BranchSummaryLabel } from '@/lib/outlets/outlet-menu-overrides'
+import { marginTone, type DishListProfit, type MarginTone } from '@/lib/inventory/dish-list-profit'
 
 interface MenuItemRowProps {
   item: AdminMenuListItem
@@ -27,6 +28,8 @@ interface MenuItemRowProps {
   branchLabel: BranchSummaryLabel | null
   isRecipeMissing: boolean
   isToggling: boolean
+  /** What the dish earns (smallest size); null = no cost known or not the caller's to see. */
+  profit?: DishListProfit | null
   onToggleAvailability: (next: boolean) => void
 }
 
@@ -40,6 +43,7 @@ export function MenuItemRow({
   branchLabel,
   isRecipeMissing,
   isToggling,
+  profit = null,
   onToggleAvailability,
 }: MenuItemRowProps) {
   const switchId = useId()
@@ -103,6 +107,11 @@ export function MenuItemRow({
                 Not linked to inventory
               </Badge>
             )}
+            {/*
+              Beside the badges, not under the price: a phone row has no room
+              for it on the right without squeezing the dish name to "QA C…".
+            */}
+            {profit && <ProfitLine profit={profit} />}
           </div>
         </div>
 
@@ -126,5 +135,41 @@ export function MenuItemRow({
         />
       </label>
     </li>
+  )
+}
+
+/** ₱134, ₱37.50: the row has no room for ".00" on a phone. */
+function formatWholePeso(amount: number): string {
+  const abs = Math.round(Math.abs(amount) * 100) / 100
+  const digits = Number.isInteger(abs) ? 0 : 2
+  return `${amount < 0 ? '-' : ''}₱${abs.toLocaleString('en-PH', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+}
+
+const PROFIT_TONE: Record<MarginTone, string> = {
+  good: 'text-emerald-700 dark:text-emerald-400',
+  ok: 'text-amber-700 dark:text-amber-400',
+  low: 'text-destructive',
+}
+
+/**
+ * "₱78 profit · 65%" in the row's badge line, coloured like the editor's margin line.
+ * "from" when the figure is the smallest size of a dish with sizes.
+ */
+function ProfitLine({ profit }: { profit: DishListProfit }) {
+  const percent = Math.round(profit.marginPercent)
+  const costLabel = profit.source === 'recipe' ? 'recipe cost' : 'typed cost'
+  const sizeNote = profit.isFrom ? ' for the smallest size' : ''
+  return (
+    <div
+      className={cn('px-0.5 text-xs font-medium tabular-nums', PROFIT_TONE[marginTone(profit.marginPercent)])}
+      title={`Sells for ${formatPrice(profit.price)}, costs ${formatPrice(profit.cost)} (${costLabel})${sizeNote}`}
+    >
+      {/* Two unbreakable halves: on a narrow row "· 65%" wraps whole, never alone. */}
+      <span className="whitespace-nowrap">
+        {profit.isFrom && <span className="font-normal">from </span>}
+        {formatWholePeso(profit.profit)} profit
+      </span>{' '}
+      <span className="whitespace-nowrap">· {percent}%</span>
+    </div>
   )
 }

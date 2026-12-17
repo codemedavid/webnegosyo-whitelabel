@@ -11,6 +11,7 @@ import {
   Alert,
 } from "react-native";
 import { router } from "expo-router";
+import { useQuery } from "@tanstack/react-query";
 import { FunctionReference } from "convex/server";
 import { useAuthStore } from "../../stores/auth-store";
 import { DEMO_READONLY_MESSAGE } from "../../lib/demo";
@@ -25,7 +26,8 @@ import {
   describeMenuAvailability,
   MENU_AVAILABILITY_LABEL,
 } from "../../lib/menu-availability";
-import { calculateMargin, type Product } from "../../lib/products";
+import type { Product } from "../../lib/products";
+import { fetchDishProfits, profitBadgeFor, type ProfitTone } from "../../lib/dish-profits";
 import {
   describeDishAvailabilityBlockers,
   findIngredientIdByName,
@@ -46,6 +48,13 @@ import { useHasPermission } from "../../lib/use-has-permission";
 import { LoadingState } from "../../components/LoadingState";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
+
+/** Same tones as the web menu list: 60%+ good, 30%+ fair, below that low. */
+const PROFIT_BADGE: Record<ProfitTone, { background: string; text: string }> = {
+  good: { background: colors.successLight, text: colors.success },
+  ok: { background: colors.warningLight, text: colors.statusPending.text },
+  low: { background: colors.dangerLight, text: colors.danger },
+};
 
 const getAllCostsRef = "productCosts:getAllCosts" as unknown as FunctionReference<"query">;
 
@@ -114,12 +123,27 @@ export default function ProductManagementScreen() {
   const canSeeCosts = useHasPermission("costs");
   const { data: costs } = useSafeQuery<ProductCost[]>(getAllCostsRef, {});
   const costByItem = new Map((costs ?? []).map((c) => [c.menuItemId, c.costPrice]));
+  // What each dish earns from its inventory recipe (else typed cost), smallest
+  // size — the web's figures, so the app and web menu management agree. Null
+  // on any failure: the badge falls back to the typed cost as before.
+  const profitsResource = useQuery({
+    queryKey: ["dish-profits", tenantId],
+    queryFn: () => fetchDishProfits(tenantId),
+    enabled: canSeeCosts && !!tenantId,
+    staleTime: PLATFORM_STALE_MS,
+  });
+  const profitByItem = profitsResource.data ?? null;
 
   const { refetch: refetchProducts } = productsResource;
   const { refetch: refetchCategories } = categoriesResource;
+  const { refetch: refetchProfits } = profitsResource;
   const load = useCallback(async () => {
-    await Promise.all([refetchProducts(), refetchCategories()]);
-  }, [refetchProducts, refetchCategories]);
+    await Promise.all([
+      refetchProducts(),
+      refetchCategories(),
+      canSeeCosts ? refetchProfits() : Promise.resolve(),
+    ]);
+  }, [refetchProducts, refetchCategories, refetchProfits, canSeeCosts]);
 
   // Coming back to the tab stands in for the mount this screen never gets
   // again — and only when the cache is actually stale, so ordinary tab
@@ -357,8 +381,10 @@ export default function ProductManagementScreen() {
           <EmptyState message="No products match your filters." />
         ) : (
           filtered.map((product, index) => {
-            const costPrice = costByItem.get(product.id) ?? null;
-            const margin = calculateMargin(product.price, costPrice);
+            // Costs are `costs`: nothing at all for an account without it.
+            const badge = canSeeCosts
+              ? profitBadgeFor(product.price, profitByItem?.get(product.id), costByItem.get(product.id) ?? null)
+              : null;
             return (
               <View key={product.id} style={styles.row}>
                 <TouchableOpacity
@@ -392,20 +418,10 @@ export default function ProductManagementScreen() {
                         </Text>
                       </View>
                     ) : null}
-                    {margin ? (
-                      <View
-                        style={[
-                          styles.marginBadge,
-                          { backgroundColor: margin.marginPercent && margin.marginPercent < 0 ? colors.dangerLight : colors.successLight },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.marginBadgeText,
-                            { color: margin.marginPercent && margin.marginPercent < 0 ? colors.danger : colors.success },
-                          ]}
-                        >
-                          {margin.marginPercent === null ? "—" : `${margin.marginPercent.toFixed(0)}% margin`}
+                    {badge ? (
+                      <View style={[styles.marginBadge, { backgroundColor: PROFIT_BADGE[badge.tone].background }]}>
+                        <Text style={[styles.marginBadgeText, { color: PROFIT_BADGE[badge.tone].text }]}>
+                          {badge.text}
                         </Text>
                       </View>
                     ) : canSeeCosts ? (

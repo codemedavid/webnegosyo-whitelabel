@@ -2,7 +2,7 @@ import { Suspense } from 'react'
 import Link from 'next/link'
 import { FolderOpen, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { getCachedTenantBySlug, getCachedCategoriesByTenant } from '@/lib/cache'
+import { getCachedTenantBySlug, getCachedCategoriesByTenant, getCachedCurrentUserRole } from '@/lib/cache'
 import { createClient } from '@/lib/supabase/server'
 import { listAdminMenuItems, type AdminMenuListClient } from '@/lib/queries/admin-menu-list'
 import { MenuItemsList } from '@/components/admin/menu-items-list'
@@ -11,7 +11,24 @@ import { createSupabaseOutletMenuRepository } from '@/lib/outlets/supabase-outle
 import { isMultiBranchEnabled } from '@/lib/outlets/multi-branch-flag'
 import { getLinkedMenuItemIds } from '@/lib/inventory/recipe-link-read'
 import { MenuSkeleton } from '@/components/admin/menu-skeleton'
+import { resolveInventoryAccess } from '@/components/admin/inventory-manager/inventory-access'
+import { readDishListProfits, type DishListProfits } from '@/lib/inventory/dish-list-profit-read'
 import type { Tenant } from '@/types/database'
+
+/**
+ * What each dish earns (smallest size), for an account holding `costs` only.
+ * A failed read leaves the list without figures; it never takes the menu down.
+ */
+async function readProfitsForCaller(tenantId: string, inventoryEnabled: boolean): Promise<DishListProfits | null> {
+  const caller = await getCachedCurrentUserRole()
+  if (!resolveInventoryAccess(caller).canSeeCosts) return null
+  try {
+    return await readDishListProfits({ id: tenantId, inventory_enabled: inventoryEnabled })
+  } catch (error) {
+    console.error('[menu] dish profits could not be read', tenantId, error instanceof Error ? error.message : error)
+    return null
+  }
+}
 
 async function MenuContent({
   tenantSlug,
@@ -32,7 +49,7 @@ async function MenuContent({
   // photo, a name, a price and badges, so the variation/add-on/modifier JSON of
   // every dish is not read, let alone serialized to the browser.
   const supabase = await createClient()
-  const [menuItems, categories, outlets, menuOverrides, recipeLinks] = await Promise.all([
+  const [menuItems, categories, outlets, menuOverrides, recipeLinks, profits] = await Promise.all([
     listAdminMenuItems(supabase as unknown as AdminMenuListClient, tenantId),
     getCachedCategoriesByTenant(tenantId),
     isMultiBranch ? createSupabaseOutletRepository().listByTenant(tenantId) : Promise.resolve([]),
@@ -42,6 +59,7 @@ async function MenuContent({
     inventoryEnabled
       ? getLinkedMenuItemIds(tenantId)
       : Promise.resolve({ linkedMenuItemIds: null }),
+    readProfitsForCaller(tenantId, inventoryEnabled),
   ])
 
   return (
@@ -54,6 +72,7 @@ async function MenuContent({
       menuOverrides={menuOverrides}
       inventoryEnabled={inventoryEnabled}
       recipeLinkedItemIds={recipeLinks.linkedMenuItemIds}
+      profits={profits}
     />
   )
 }

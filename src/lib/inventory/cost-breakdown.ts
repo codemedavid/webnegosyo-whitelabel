@@ -73,3 +73,26 @@ export function computeMenuItemCostBreakdown(
 
   return breakdown
 }
+
+/**
+ * `computeMenuItemCostBreakdown` for every dish that has a recipe, in one pass
+ * over the recipe rows (the menu lists cost the whole menu at once). Keyed by
+ * menu item id; dishes without any recipe are absent.
+ */
+export function computeDishCostBreakdowns(
+  recipeRows: readonly Recipe[],
+  graph: CostingGraph,
+): Map<string, MenuItemCostBreakdown> {
+  const byDish = new Map<string, Recipe[]>()
+  for (const recipe of recipeRows) {
+    if (!recipe.menu_item_id) continue
+    const rows = byDish.get(recipe.menu_item_id)
+    if (rows) rows.push(recipe)
+    else byDish.set(recipe.menu_item_id, [recipe])
+  }
+  const breakdowns = new Map<string, MenuItemCostBreakdown>()
+  for (const [menuItemId, rows] of byDish) {
+    breakdowns.set(menuItemId, computeMenuItemCostBreakdown(menuItemId, rows, graph))
+  }
+  return breakdowns
+}

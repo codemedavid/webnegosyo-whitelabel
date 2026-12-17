@@ -151,6 +151,7 @@ free, and prints the evidence path. QA-SEED orders a run placed stay until
   and missing sheets, not app bugs. Fix: `bin/cleanup.sh` then `bin/launch.sh`, warm routes with curl
   (`/menu`, `/cart`, `/checkout`, `/menu/item/<id>`), re-run only the failed tests. Check `uptime` first.
 - `npx playwright test --project desktop storefront` treats `storefront` as a second project; write `--project=desktop`.
+- A positional filter is matched against the FULL path: in a worktree named `whitelabel-<feature>`, the filter `<feature>` matches every spec and runs them all (storefront orders, Messenger saves). Filter by `drive/<name>.spec` and check with `--list` first.
 - The repo QA spec's template step clicks a page-wide `Apply` (the canvas voucher button) and logs
   `designer-step-failed`; the template is applied anyway. The verify spec scopes the confirm to a dialog.
 - Reports take `?period=today` (not `preset`).

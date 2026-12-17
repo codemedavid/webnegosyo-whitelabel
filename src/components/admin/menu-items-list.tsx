@@ -29,6 +29,7 @@ import { groupMenuItemsByCategory, OTHER_GROUP_KEY } from '@/lib/menu-list-group
 import { MenuListToolbar } from '@/components/admin/menu-list-toolbar'
 import { MenuItemRow } from '@/components/admin/menu-item-row'
 import { DishStockConfirmDialog, type DishStockQuestion } from '@/components/admin/dish-stock-confirm-dialog'
+import type { DishListProfit } from '@/lib/inventory/dish-list-profit'
 
 // dnd-kit is only needed once the owner taps "Arrange order" — keep it out of
 // the bundle every menu visit downloads.
@@ -55,6 +56,7 @@ const ListedMenuItemRow = memo(function ListedMenuItemRow({
   branchLabel: BranchSummaryLabel | null
   isRecipeMissing: boolean
   isToggling: boolean
+  profit: DishListProfit | null
   onToggle: ToggleAvailability
 }) {
   const handleToggle = useCallback((next: boolean) => onToggle(item, next), [onToggle, item])
@@ -81,6 +83,11 @@ interface MenuItemsListProps {
    * an unknown must never render as "not linked".
    */
   recipeLinkedItemIds?: readonly string[] | null
+  /**
+   * What each dish earns (smallest size), keyed by dish id. `null` for an
+   * account without `costs` or when the read failed: no figures at all.
+   */
+  profits?: Readonly<Record<string, DishListProfit>> | null
 }
 
 export function MenuItemsList({
@@ -92,6 +99,7 @@ export function MenuItemsList({
   menuOverrides = NO_OVERRIDES,
   inventoryEnabled = false,
   recipeLinkedItemIds = null,
+  profits = null,
 }: MenuItemsListProps) {
   // A Set for the per-row lookup; the array form only exists to cross the
   // server boundary.
@@ -312,6 +320,7 @@ export function MenuItemsList({
                   branchLabel={branchLabels.get(item.id) ?? null}
                   isRecipeMissing={inventoryEnabled && linkedRecipeIds !== null && !linkedRecipeIds.has(item.id)}
                   isToggling={togglingIds.has(item.id)}
+                  profit={profits?.[item.id] ?? null}
                   onToggle={handleToggle}
                 />
               ))}

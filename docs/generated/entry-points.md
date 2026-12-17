@@ -7,7 +7,7 @@ Every API route and server action that is declared through `defineRoute` / `defi
 which inputs it validates. Entry points that still check access by hand are listed in
 `tests/unit/guardrails/entry-point-exceptions.json`; that list can only shrink.
 
-## Declared entry points (56)
+## Declared entry points (57)
 
 | Entry | Who may call | Store | Branch | Rate limit | Validates |
 |---|---|---|---|---|---|
@@ -61,6 +61,7 @@ which inputs it validates. Entry points that still check access by hand are list
 | GET /api/inventory/dish-recipe | staff: `menu` (view, session or app token) | named, checked | any | 120 per 1m per user (`dish-recipe-read`) | query |
 | PUT /api/inventory/dish-recipe | staff: `menu` (edit, session or app token) | named, checked | store-wide | 30 per 1m per user (`dish-recipe-save`) | body |
 | GET /api/loyalty/maintenance | cron secret | — | — | not stated | — |
+| GET /api/menu/dish-profits | staff: `costs` (view, session or app token) | named, checked | any | 60 per 1m per user (`dish-profits-read`) | query |
 | POST /api/messenger/chat-cart | anyone | — | — | 30 per 1m per ip (`msgr-chat-cart`) | body |
 | POST /api/messenger/chat-order | anyone | — | — | 300 per 1m per ip (`msgr-chat-order`) | body |
 | POST /api/messenger/chat | staff: `pos` (edit, app token) | named, checked | store-wide | 60 per 1m per user (`messenger-chat`) | body |
