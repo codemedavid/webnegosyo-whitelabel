@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { ClipboardList, Clock, Receipt, Users, Wallet } from 'lucide-react'
 import { Breadcrumbs } from '@/components/shared/breadcrumbs'
 import { StaffDirectory } from '@/components/admin/staff/staff-directory'
-import { StaffPeriodTabs } from '@/components/admin/staff/staff-period-tabs'
+import { PeriodPicker } from '@/components/admin/date-range-picker/period-picker'
 import { StaffStat, StaffStatStrip } from '@/components/admin/staff/staff-stat'
 import { getCachedTenantBySlug, getCachedCurrentUserRole } from '@/lib/cache'
 import { createClient } from '@/lib/supabase/server'
@@ -12,11 +12,8 @@ import { loadStaffSeatLimit } from '@/lib/billing/staff-seat-limit'
 import { canManageStaff } from '@/lib/staff-permissions'
 import { canManageBranchStaff } from '@/lib/outlets/branch-scope'
 import { formatPeso } from '@/lib/outlets/branch-format'
-import {
-  ACTIVITY_PERIOD_LABELS,
-  activityWindow,
-  parseActivityPeriod,
-} from '@/lib/staff-activity/activity-period'
+import { parsePickerQuery, resolvePickerPeriod, withPickerQuery, queryOf } from '@/lib/date-picker/picker-period'
+import { readCutoffScheduleForDisplay } from '@/lib/business-day/read-schedule'
 import { loadOrderStatusEvents, loadStaffShifts } from '@/lib/staff-activity/staff-activity-service'
 import { buildStaffDirectory, summarizeTeam } from '@/lib/staff-activity/staff-profile'
 import { formatShiftLength } from '@/lib/staff-activity/shift-summary'
@@ -24,7 +21,7 @@ import type { StaffRecord } from '@/lib/staff-service'
 
 interface StaffPageProps {
   params: Promise<{ tenant: string }>
-  searchParams: Promise<{ period?: string }>
+  searchParams: Promise<{ period?: string; from?: string; to?: string }>
 }
 
 /**
@@ -59,13 +56,21 @@ export default async function AdminStaffPage({ params, searchParams }: StaffPage
   const isBranchAdmin = !isOwner && canManageBranchStaff(caller, branchOutletId)
   if (!isOwner && !isBranchAdmin) notFound()
 
-  const period = parseActivityPeriod(query.period)
-  const nowMs = Date.now()
-  const window = activityWindow(period, nowMs)
-  const sinceIso = new Date(window.startMs).toISOString()
-
   const supabase = await createClient()
-  const [staffResult, outletRows, seatLimit, activity, shifts] = await Promise.all([
+  const nowMs = Date.now()
+  // Business days, the same as Sales and Cash: "Today" starts at the store's
+  // cutoff, not 24 hours ago.
+  const { schedule } = await readCutoffScheduleForDisplay(supabase, tenant.id)
+  const { period, error: periodError } = resolvePickerPeriod(parsePickerQuery(query, 'today'), nowMs, {
+    schedule,
+    defaultPreset: 'today',
+  })
+  const window = { startMs: period.start, endMs: period.end }
+  const sinceIso = new Date(window.startMs).toISOString()
+  const untilIso = new Date(window.endMs - 1).toISOString()
+  const linkQuery = withPickerQuery(new URLSearchParams(), queryOf(period), 'today').toString()
+
+  const [staffResult, outletRows, seatLimit, activity, shifts, openShifts] = await Promise.all([
     listStaffAction(tenant.id),
     supabase
       .from('outlets')
@@ -75,14 +80,19 @@ export default async function AdminStaffPage({ params, searchParams }: StaffPage
     loadStaffSeatLimit(tenant.id),
     loadOrderStatusEvents(tenant.id, {
       sinceIso,
+      untilIso,
       // A branch admin reads their branch's events only; the owner reads all.
       outletId: isBranchAdmin ? branchOutletId : undefined,
     }).catch((error: unknown) => {
       console.error('[staff] activity unavailable', error)
       return null
     }),
-    loadStaffShifts(tenant.id, { sinceIso }).catch((error: unknown) => {
+    loadStaffShifts(tenant.id, { sinceIso, fromDay: period.from, toDay: period.to }).catch((error: unknown) => {
       console.error('[staff] shifts unavailable', error)
+      return [] as Awaited<ReturnType<typeof loadStaffShifts>>
+    }),
+    loadStaffShifts(tenant.id, { sinceIso, openOnly: true }).catch((error: unknown) => {
+      console.error('[staff] open drawers unavailable', error)
       return [] as Awaited<ReturnType<typeof loadStaffShifts>>
     }),
   ])
@@ -98,12 +108,17 @@ export default async function AdminStaffPage({ params, searchParams }: StaffPage
     ? shifts.filter((shift) => shift.outletId === branchOutletId)
     : shifts
 
+  const visibleOpenShifts = isBranchAdmin
+    ? openShifts.filter((shift) => shift.outletId === branchOutletId)
+    : openShifts
+
   const entries = buildStaffDirectory({
     members: staff,
     events: activity?.events ?? [],
     shifts: visibleShifts,
     window,
     nowMs,
+    openShifts: visibleOpenShifts,
   })
   const stats = summarizeTeam(entries)
 
@@ -112,11 +127,11 @@ export default async function AdminStaffPage({ params, searchParams }: StaffPage
 
   return (
     <div className="space-y-6">
-      <Breadcrumbs items={[{ label: 'Dashboard', href: `/${tenantSlug}/admin` }, { label: 'Staff' }]} />
+      <Breadcrumbs items={[{ label: 'Dashboard', href: `/${tenantSlug}/admin` }, { label: 'Staff management' }]} />
 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">Staff</h1>
+          <h1 className="text-3xl font-bold">Staff management</h1>
           <p className="text-muted-foreground">
             Your team, what each person can do, and the orders and shifts they handled.
           </p>
@@ -124,8 +139,14 @@ export default async function AdminStaffPage({ params, searchParams }: StaffPage
             <LearnChip tenantSlug={tenantSlug} lessonSlug="creating-accounts-para-sa-staffs-mo" />
           </div>
         </div>
-        <StaffPeriodTabs basePath={basePath} period={period} />
+        <PeriodPicker period={period} defaultPreset="today" testId="staff-period" />
       </div>
+
+      {periodError && (
+        <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          {periodError}
+        </p>
+      )}
 
       <StaffStatStrip>
         <StaffStat
@@ -148,7 +169,7 @@ export default async function AdminStaffPage({ params, searchParams }: StaffPage
           label="Rang up"
           value={formatPeso(stats.posSalesTotal)}
           icon={<Receipt className="h-4 w-4" />}
-          hint={`${stats.posSales} counter sales · ${ACTIVITY_PERIOD_LABELS[period].toLowerCase()}`}
+          hint={`${stats.posSales} counter sales · ${period.presetLabel ? period.presetLabel.toLowerCase() : period.rangeLabel}`}
         />
         <StaffStat
           testId="staff-stat-handled"
@@ -191,7 +212,7 @@ export default async function AdminStaffPage({ params, searchParams }: StaffPage
         seatLimit={seatLimit}
         seatsRemaining={Math.max(0, seatLimit - seatsUsed)}
         nowMs={nowMs}
-        period={period}
+        linkQuery={linkQuery}
       />
     </div>
   )

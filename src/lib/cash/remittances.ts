@@ -147,6 +147,8 @@ interface ListQuery {
   statuses: readonly RemittanceStatus[]
   /** One business day, or null = any day (the inbox). */
   businessDay: string | null
+  /** Instead of one day: business days `from`..`to`, inclusive. */
+  businessDays?: { from: string; to: string }
   /** null = every branch the caller reaches. */
   outletId: string | null
 }
@@ -155,6 +157,7 @@ interface ListQuery {
 export async function listRemittances(db: SupabaseClient, query: ListQuery): Promise<Remittance[]> {
   let request = db.from('cash_remittances').select(COLUMNS).eq('tenant_id', query.tenantId).in('status', [...query.statuses])
   if (query.businessDay) request = request.eq('business_day', query.businessDay)
+  else if (query.businessDays) request = request.gte('business_day', query.businessDays.from).lte('business_day', query.businessDays.to)
   if (query.outletId) request = request.eq('outlet_id', query.outletId)
   const { data, error } = await request.order('created_at', { ascending: false }).limit(LIST_LIMIT)
   if (error) throw new Error(`Could not read the remittances: ${error.message}`)

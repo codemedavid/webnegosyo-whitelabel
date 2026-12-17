@@ -40,8 +40,8 @@ export interface StaffDirectoryProps {
   seatsRemaining: number
   /** Passed in so the card's "last seen" cannot drift from the page's window. */
   nowMs: number
-  /** The period to carry into each profile link. */
-  period?: string
+  /** The dates to carry into each profile link (`period=…&from=…`), '' for the default. */
+  linkQuery?: string
 }
 
 function matches(entry: StaffDirectoryEntry, query: string): boolean {
@@ -170,7 +170,7 @@ export function StaffDirectory({
   seatLimit,
   seatsRemaining,
   nowMs,
-  period = '7d',
+  linkQuery = '',
 }: StaffDirectoryProps) {
   const router = useRouter()
   const [query, setQuery] = useState('')
@@ -234,7 +234,7 @@ export function StaffDirectory({
             <StaffCard
               key={entry.userId}
               entry={entry}
-              href={`${basePath}/${entry.userId}?period=${period}`}
+              href={`${basePath}/${entry.userId}${linkQuery ? `?${linkQuery}` : ''}`}
               outlets={outlets}
               showBranch={outlets.length > 0}
               nowMs={nowMs}

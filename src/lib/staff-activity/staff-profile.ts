@@ -63,6 +63,11 @@ export interface DirectoryInput {
   shifts: readonly StaffShiftRecord[]
   window: ActivityWindow
   nowMs: number
+  /**
+   * Drawers open right now, whatever day they opened. When given, "on shift
+   * now" comes from these, so a past period still shows who is on the floor.
+   */
+  openShifts?: readonly StaffShiftRecord[]
 }
 
 function emptyActivity(userId: string, name: string): StaffActivityRow {
@@ -114,12 +119,13 @@ function toEntry(
   activity: StaffActivityRow,
   shifts: readonly StaffShiftRecord[],
   nowMs: number,
+  openShifts?: readonly StaffShiftRecord[],
 ): StaffDirectoryEntry {
   return {
     ...identity,
     activity,
     shifts: shifts.length === 0 ? EMPTY_SHIFT_TOTALS : summarizeShifts(shifts, nowMs),
-    openShift: shifts.find((shift) => shift.status === 'open') ?? null,
+    openShift: (openShifts ?? shifts).find((shift) => shift.status === 'open') ?? null,
     lastActiveAt: lastSeen(activity, shifts),
   }
 }
@@ -144,6 +150,8 @@ export function buildStaffDirectory(input: DirectoryInput): StaffDirectoryEntry[
     summarizeStaffActivity(input.events, input.window).map((row) => [row.actorUserId, row]),
   )
   const shiftsByStaff = groupShiftsByStaff(input.shifts)
+  const openByStaff = input.openShifts ? groupShiftsByStaff(input.openShifts) : null
+  const openOf = (userId: string) => (openByStaff ? (openByStaff.get(userId) ?? []) : undefined)
 
   const entries = input.members.map((member) => {
     const name = staffDisplayName(member)
@@ -162,6 +170,7 @@ export function buildStaffDirectory(input: DirectoryInput): StaffDirectoryEntry[
       activityRows.get(member.user_id) ?? emptyActivity(member.user_id, name),
       shiftsByStaff.get(member.user_id) ?? [],
       input.nowMs,
+      openOf(member.user_id),
     )
   })
 
@@ -189,6 +198,7 @@ export function buildStaffDirectory(input: DirectoryInput): StaffDirectoryEntry[
       activity ?? emptyActivity(userId, name),
       shifts,
       input.nowMs,
+      openOf(userId),
     )
   })
 

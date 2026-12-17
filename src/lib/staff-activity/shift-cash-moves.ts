@@ -34,6 +34,15 @@ export interface ShiftPayOut {
   categoryName: string | null
 }
 
+/** Any cash that moved without a sale, for the drawer report's timeline. */
+export interface ShiftCashMove {
+  kind: ShiftCashMoveKind
+  amount: number
+  reason: string | null
+  recordedByName: string | null
+  createdAt: string | null
+}
+
 export interface ShiftCashMoveSummary {
   /** Cash taken out to the owner mid-shift (pickups). */
   collected: number
@@ -43,6 +52,8 @@ export interface ShiftCashMoveSummary {
   paidOut: number
   /** Every pay-out, oldest first. */
   payOuts: ShiftPayOut[]
+  /** Every pickup, pay-in and pay-out, oldest first. */
+  moves: ShiftCashMove[]
 }
 
 const CENTAVOS_PER_PESO = 100
@@ -89,7 +100,21 @@ export function summarizeShiftCashMoves(
     }))
     .sort(byCreatedAt)
 
+  const allMoves = rows
+    .filter((move): move is ShiftCashMoveRow & { kind: ShiftCashMoveKind } =>
+      move.kind === 'collect' || move.kind === 'pay_in' || move.kind === 'pay_out',
+    )
+    .map((move) => ({
+      kind: move.kind,
+      amount: toCentavos(move.amount) / CENTAVOS_PER_PESO,
+      reason: trimmedOrNull(move.reason),
+      recordedByName: trimmedOrNull(move.recorded_by_name),
+      createdAt: move.created_at ?? null,
+    }))
+    .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))
+
   return {
+    moves: allMoves,
     collected: totalOf(rows, 'collect'),
     paidIn: totalOf(rows, 'pay_in'),
     paidOut: totalOf(rows, 'pay_out'),

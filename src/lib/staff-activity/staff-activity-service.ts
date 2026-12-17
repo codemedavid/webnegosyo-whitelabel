@@ -3,7 +3,7 @@ import 'server-only'
 import { readPaged } from '@/lib/assistant/data/paged'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { OrderStatusEvent } from './order-event'
-import { summarizeShiftCashMoves, type ShiftCashMoveRow, type ShiftPayOut } from './shift-cash-moves'
+import { summarizeShiftCashMoves, type ShiftCashMove, type ShiftCashMoveRow, type ShiftPayOut } from './shift-cash-moves'
 
 /**
  * What the staff pages read, in one place.
@@ -126,6 +126,12 @@ export interface StaffShiftRecord {
   paidOut?: number
   /** Each pay-out with its reason, oldest first. */
   payOuts?: ShiftPayOut[]
+  /** Every pickup, pay-in and pay-out with its time, oldest first. */
+  cashMoves?: ShiftCashMove[]
+  /** The business day the server stamped when it opened (YYYY-MM-DD). */
+  businessDay?: string | null
+  /** The reason chip the cashier picked for a short or over count. */
+  varianceReason?: string | null
 }
 
 interface ShiftRow {
@@ -143,6 +149,8 @@ interface ShiftRow {
   drawer_name?: string | null
   is_zero_balance?: boolean | null
   closed_by_name?: string | null
+  business_day?: string | null
+  variance_reason?: string | null
   shift_cash_movements?: ShiftCashMoveRow[] | null
 }
 
@@ -167,27 +175,65 @@ export function toStaffShift(row: ShiftRow): StaffShiftRecord {
     paidIn: moves.paidIn,
     paidOut: moves.paidOut,
     payOuts: moves.payOuts,
+    cashMoves: moves.moves,
+    businessDay: row.business_day ?? null,
+    varianceReason: row.variance_reason ?? null,
   }
 }
 
-/** Shifts that were open at any point on or after `sinceIso`, newest first. */
-export async function loadStaffShifts(
+export interface StaffShiftQuery {
+  sinceIso: string
+  staffUserId?: string
+  fromDay?: string
+  toDay?: string
+  /** Exactly these drawers (no date filter). */
+  shiftIds?: readonly string[]
+  /** Only drawers open right now, whatever day they opened. */
+  openOnly?: boolean
+  /** One branch only. */
+  outletId?: string
+}
+
+const SHIFT_COLUMNS =
+  'id, outlet_id, staff_user_id, staff_name, status, opening_float, expected_cash, closing_count, note, opened_at, closed_at, drawer_name, is_zero_balance, closed_by_name, business_day, variance_reason, shift_cash_movements(kind, amount, reason, recorded_by_name, created_at, expenses(status, expense_categories(name)))'
+
+/** Anything with Supabase's `from`, so a caller can pass its own session client. */
+type ShiftReader = Pick<ReturnType<typeof createAdminClient>, 'from'>
+
+/**
+ * The shift read with the client given. `readStaffShiftsAs(sessionClient, …)`
+ * lets RLS decide what comes back (the cash pages); `loadStaffShifts` below
+ * is the staff pages' service-role read, gated by the page.
+ */
+export async function readStaffShiftsAs(
+  client: ShiftReader,
   tenantId: string,
-  query: { sinceIso: string; staffUserId?: string },
+  query: StaffShiftQuery,
 ): Promise<StaffShiftRecord[]> {
-  let request = createAdminClient()
-    .from('staff_shifts')
-    .select(
-      'id, outlet_id, staff_user_id, staff_name, status, opening_float, expected_cash, closing_count, note, opened_at, closed_at, drawer_name, is_zero_balance, closed_by_name, shift_cash_movements(kind, amount, reason, recorded_by_name, created_at, expenses(status, expense_categories(name)))',
-    )
-    .eq('tenant_id', tenantId)
-    .or(`closed_at.is.null,closed_at.gte.${query.sinceIso}`)
-    .order('opened_at', { ascending: false })
-    .limit(500)
+  let request = client.from('staff_shifts').select(SHIFT_COLUMNS).eq('tenant_id', tenantId)
 
+  if (query.openOnly) {
+    request = request.eq('status', 'open')
+  } else if (query.shiftIds) {
+    request = request.in('id', [...query.shiftIds])
+  } else if (query.fromDay && query.toDay) {
+    request = request.gte('business_day', query.fromDay).lte('business_day', query.toDay)
+  } else {
+    request = request.or(`closed_at.is.null,closed_at.gte.${query.sinceIso}`)
+  }
   if (query.staffUserId) request = request.eq('staff_user_id', query.staffUserId)
+  if (query.outletId) request = request.eq('outlet_id', query.outletId)
 
-  const { data, error } = await request
+  const { data, error } = await request.order('opened_at', { ascending: false }).limit(500)
   if (error) throw new Error(error.message)
   return ((data ?? []) as unknown as ShiftRow[]).map(toStaffShift)
+}
+
+/**
+ * Shifts that were open at any point on or after `sinceIso`, newest first; or,
+ * with `fromDay`/`toDay`, the shifts of those business days (the day the
+ * server stamped when the drawer opened, so a 6 PM - 2 AM shift is one day).
+ */
+export function loadStaffShifts(tenantId: string, query: StaffShiftQuery): Promise<StaffShiftRecord[]> {
+  return readStaffShiftsAs(createAdminClient(), tenantId, query)
 }

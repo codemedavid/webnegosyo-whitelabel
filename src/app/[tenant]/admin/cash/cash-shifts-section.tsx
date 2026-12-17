@@ -5,10 +5,11 @@ import { listRemittances, REMITTANCE_STATUSES, type Remittance } from '@/lib/cas
 import { listServicePeriods, type ServicePeriod } from '@/lib/cash/service-periods'
 import { readCountAttempts } from '@/lib/cash/shift-counts'
 import { readShiftSales, type ShiftSalesReport } from '@/lib/cash/shift-sales'
-import { readShiftsForDay, summarizeCashShifts, type CashShift } from '@/lib/cash/shifts-read'
+import { readShiftsForRange, summarizeCashShifts, type CashShift } from '@/lib/cash/shifts-read'
+import { withPickerQuery, queryOf } from '@/lib/date-picker/picker-period'
 import { createClient } from '@/lib/supabase/server'
 import { KpiTile } from '@/components/admin/reports/kpi-tile'
-import { dayLabel, formatMoney, netDifferenceLabel } from '@/components/admin/cash/cash-format'
+import { formatMoney, netDifferenceLabel } from '@/components/admin/cash/cash-format'
 import { CashLoadFailed, CashNotice } from '@/components/admin/cash/cash-states'
 import { buildShiftRows, shiftSalesTotal } from '@/components/admin/cash/shifts-model'
 import { ShiftsTable } from '@/components/admin/cash/shifts-table'
@@ -50,7 +51,8 @@ async function readShiftRemittances(db: SupabaseClient, context: CashPageContext
     const list = await listRemittances(db, {
       tenantId: context.tenantId,
       statuses: REMITTANCE_STATUSES,
-      businessDay: context.day,
+      businessDay: context.period.from === context.period.to ? context.period.from : null,
+      businessDays: { from: context.period.from, to: context.period.to },
       outletId: context.outletId,
     })
     return new Map(list.filter((row) => row.kind === 'shift' && row.shiftId).map((row) => [row.shiftId as string, row]))
@@ -64,12 +66,17 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
 }
 
-/** The Shifts tab: four figures, then every shift of the business day. */
+/** The Shifts tab: four figures, then every shift of the picked business days. */
 export async function CashShiftsSection({ context, isPlatformBackend }: { context: CashPageContext; isPlatformBackend: boolean }) {
   const db = (await createClient()) as unknown as SupabaseClient
   let shifts: CashShift[]
   try {
-    shifts = await readShiftsForDay(db, { tenantId: context.tenantId, day: context.day, outletId: context.outletId })
+    shifts = await readShiftsForRange(db, {
+      tenantId: context.tenantId,
+      fromDay: context.period.from,
+      toDay: context.period.to,
+      outletId: context.outletId,
+    })
   } catch (error) {
     console.error('[cash] shifts unavailable', { tenantId: context.tenantId, error: error instanceof Error ? error.message : String(error) })
     return <CashLoadFailed />
@@ -78,7 +85,9 @@ export async function CashShiftsSection({ context, isPlatformBackend }: { contex
   if (shifts.length === 0) {
     return (
       <div className="rounded-2xl bg-white px-6 py-12 text-center ring-1 ring-border">
-        <p className="text-[17px] font-extrabold text-wn-ink">No shifts on {dayLabel(context.day)}.</p>
+        <p className="text-[17px] font-extrabold text-wn-ink">
+          No shifts {context.period.from === context.period.to ? 'on' : 'in'} {context.period.rangeLabel}.
+        </p>
         <p className="mx-auto mt-1.5 max-w-md text-[14px] leading-snug text-wn-stone text-pretty">
           Cashiers start a shift in the app’s Drawer. Each one shows here with its sales and what was counted.
         </p>
@@ -99,6 +108,11 @@ export async function CashShiftsSection({ context, isPlatformBackend }: { contex
     countAttempts,
   })
   const summary = summarizeCashShifts(shifts)
+  // Each row opens that cashier's drawer report; "Back" returns to these dates.
+  const drawerBase = `/${encodeURIComponent(context.tenantSlug)}/admin/cash/drawer`
+  const backParams = withPickerQuery(new URLSearchParams(), queryOf(context.period), 'today')
+  if (context.outletId) backParams.set('branch', context.outletId)
+  const backQuery = backParams.toString() ? `?${backParams.toString()}` : ''
   const total = shiftSalesTotal(rows)
   const loadedCount = rows.filter((row) => row.sales.kind === 'ready').length
 
@@ -137,7 +151,13 @@ export async function CashShiftsSection({ context, isPlatformBackend }: { contex
           The first {MAX_SALES_LOOKUPS} shifts are added up here. Open any other shift to see its sales.
         </CashNotice>
       )}
-      <ShiftsTable rows={rows} outletNames={context.outletNames} showBranch={context.branchOptions !== null && context.outletId === null} />
+      <ShiftsTable
+        rows={rows}
+        outletNames={context.outletNames}
+        showBranch={context.branchOptions !== null && context.outletId === null}
+        showDay={context.period.from !== context.period.to}
+        drawerHrefs={Object.fromEntries(rows.map((row) => [row.shift.id, `${drawerBase}/${row.shift.id}${backQuery}`]))}
+      />
       {summary.netDifferenceCents !== null && summary.netDifferenceCents !== 0 && (
         <p className="text-[13px] text-wn-stone tabular-nums">
           Net difference across counted drawers: {formatMoney(summary.netDifferenceCents, { centavos: true })}. Shortages are recorded here,
