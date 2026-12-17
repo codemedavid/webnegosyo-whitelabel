@@ -209,6 +209,8 @@ async function build(scenario) {
   await db.exec(readMigration('20261107130050_profit_facts_cost_reader.sql'))
   // ...and, when asked, with the cost column revoked, as it will be live.
   if (scenario.revokeCostColumns) await db.exec(readMigration('20261107130100_revoke_inventory_cost_columns.sql'))
+  // Opening counts are not ingredient cost.
+  await db.exec(readMigration('20261109210839_profit_opening_counts.sql'))
 
   const seed = scenario.seed
   await insertRows(db, 'tenants', seed.tenants)

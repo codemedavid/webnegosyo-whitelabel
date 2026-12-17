@@ -2,7 +2,9 @@ import { lineCostCents, movementCostCents, parseDecimal, productCents } from '@/
 import {
   expensesByCategory,
   manilaDayOnOrAfter,
+  profitFacts,
   profitFigures,
+  profitFiguresByPeriod,
   type ProfitCategory,
   type ProfitExpense,
   type ProfitRawInput,
@@ -89,10 +91,12 @@ describe('profit: the sentence', () => {
           ['l2', '120.0000'],
         ]),
         movements: [
-          { reason: 'sale', quantityDelta: '-2.0000', unitCost: '150.0000', orderId: 'o1', outletId: null, at: AT },
-          { reason: 'waste', quantityDelta: '-1.0000', unitCost: '40.0000', orderId: null, outletId: null, at: AT },
-          { reason: 'stocktake', quantityDelta: '0.5000', unitCost: '40.0000', orderId: null, outletId: null, at: AT },
-          { reason: 'receive', quantityDelta: '10.0000', unitCost: '40.0000', orderId: null, outletId: null, at: AT },
+          { id: 'lm-1', reason: 'sale', inventoryItemId: 'i1', quantityDelta: '-2.0000', unitCost: '150.0000', orderId: 'o1', outletId: null, at: AT },
+          { id: 'lm-2', reason: 'waste', inventoryItemId: 'i1', quantityDelta: '-1.0000', unitCost: '40.0000', orderId: null, outletId: null, at: AT },
+          // Counted the day after its delivery, half a unit short: a loss (an opening count would not be cost).
+          { id: 'lm-3', reason: 'receive', inventoryItemId: 'beef', quantityDelta: '3.0000', unitCost: '40.0000', orderId: null, outletId: null, at: AT - 24 * 60 * 60 * 1000 },
+          { id: 'lm-4', reason: 'stocktake', inventoryItemId: 'beef', quantityDelta: '-0.5000', unitCost: '40.0000', orderId: null, outletId: null, at: AT },
+          { id: 'lm-5', reason: 'receive', inventoryItemId: 'i1', quantityDelta: '10.0000', unitCost: '40.0000', orderId: null, outletId: null, at: AT },
         ],
         expenses: [
           expense('ing', 50_000, { isStockPurchase: true }),
@@ -108,15 +112,15 @@ describe('profit: the sentence', () => {
     expect(report.netSalesCents).toBe(150_000)
     expect(report.ledgerCogsCents).toBe(30_000)
     expect(report.fallbackCogsCents).toBe(12_000)
-    expect(report.lossesCents).toBe(4_000 - 2_000)
+    expect(report.lossesCents).toBe(4_000 + 2_000)
     expect(report.directIngredientCents).toBe(3_000)
-    expect(report.ingredientCostCents).toBe(30_000 + 12_000 + 2_000 + 3_000)
+    expect(report.ingredientCostCents).toBe(30_000 + 12_000 + 6_000 + 3_000)
     expect(report.expensesCents).toBe(50_000)
-    expect(report.profitCents).toBe(150_000 - 47_000 - 50_000)
+    expect(report.profitCents).toBe(150_000 - 51_000 - 50_000)
     expect(report.capexCents).toBe(900_000)
     expect(report.notExpenseCents).toBe(100_000)
     expect(report.byCategory.map((row) => row.categoryId)).toEqual(['wages', 'rent'])
-    expect(report.ratios.prime).toBeCloseTo((47_000 + 30_000) / 150_000)
+    expect(report.ratios.prime).toBeCloseTo((51_000 + 30_000) / 150_000)
     expect(report.ratios.rent).toBeCloseTo(20_000 / 150_000)
     expect(report.cashFlow).toMatchObject({ inCents: 150_000, outCents: 50_000 + 3_000 + 20_000 + 30_000 + 900_000 + 100_000 })
     expect(report.coverage).toMatchObject({ soldQuantity: 3, costedQuantity: 3, costedShare: 1, fallbackOrders: 1 })
@@ -162,7 +166,7 @@ describe('profit: the trust strip', () => {
       raw({
         orders: [order({ id: 'o1', at: AT, total: 100, lines: [line({ id: 'l1', quantity: 9 }), line({ id: 'l2', menuItemId: 'd2', quantity: 1 })] })],
         dishCosts: new Map([['l1', '10.0000']]),
-        movements: [{ reason: 'sale', quantityDelta: '-1.0000', unitCost: null, orderId: 'o1', outletId: null, at: AT }],
+        movements: [{ id: 'lm-6', reason: 'sale', inventoryItemId: 'i1', quantityDelta: '-1.0000', unitCost: null, orderId: 'o1', outletId: null, at: AT }],
         payouts: [{ id: 'p1', kind: 'pay_out', amount: '120.00', outletId: null, at: AT }],
       }),
     )
@@ -174,7 +178,7 @@ describe('profit: the trust strip', () => {
       raw({
         orders: [order({ id: 'o1', at: AT, total: 100, lines: [line({ id: 'l1', quantity: 8 }), line({ id: 'l2', menuItemId: 'd2', quantity: 2 })] })],
         dishCosts: new Map([['l1', '10.0000']]),
-        movements: [{ reason: 'sale', quantityDelta: '-1.0000', unitCost: '1.0000', orderId: 'o1', outletId: null, at: AT }],
+        movements: [{ id: 'lm-7', reason: 'sale', inventoryItemId: 'i1', quantityDelta: '-1.0000', unitCost: '1.0000', orderId: 'o1', outletId: null, at: AT }],
         expenses: [expense('rent', 1)],
       }),
     )
@@ -204,7 +208,7 @@ describe('profit: the trust strip', () => {
         dishCostsVisible: false,
         orders: [order({ id: 'o1', at: AT, total: 100, lines: [line({ id: 'l1' })] })],
         dishCosts: new Map([['l1', '10.0000']]),
-        movements: [{ reason: 'sale', quantityDelta: '-1.0000', unitCost: '1.0000', orderId: 'o9', outletId: null, at: AT }],
+        movements: [{ id: 'lm-8', reason: 'sale', inventoryItemId: 'i1', quantityDelta: '-1.0000', unitCost: '1.0000', orderId: 'o9', outletId: null, at: AT }],
         expenses: [expense('rent', 1)],
       }),
     )
@@ -237,7 +241,7 @@ describe('profit: windows and trend', () => {
     const septStart = Date.parse('2026-08-31T16:00:00.000Z')
     const soldAt = START - 6 * 60 * 60 * 1000
     const cancelledAt = START + 2 * 24 * 60 * 60 * 1000
-    const sale = { reason: 'sale', quantityDelta: '-2.0000', unitCost: '10.0000', outletId: null }
+    const sale = { id: 'lm-9', reason: 'sale', inventoryItemId: 'i1', quantityDelta: '-2.0000', unitCost: '10.0000', outletId: null }
     const movements = [
       { ...sale, orderId: 'cancelled-later', at: soldAt },
       { ...sale, reason: 'void', quantityDelta: '2.0000', orderId: 'cancelled-later', at: cancelledAt },
@@ -264,5 +268,160 @@ describe('profit: windows and trend', () => {
       expect.objectContaining({ bucket: '2026-10-01', profitCents: 0 }),
       expect.objectContaining({ bucket: '2026-10-02', profitCents: 0 }),
     ])
+  })
+})
+
+describe('profit: opening counts set a shelf up, they are not ingredient cost', () => {
+  const HOUR_MS = 60 * 60 * 1000
+  const DAY_MS = 24 * HOUR_MS
+  type Move = ProfitRawInput['movements'][number]
+  let next = 0
+  const move = (reason: string, quantityDelta: string, at: number, extra: Partial<Move> = {}): Move => ({
+    id: `n-${String((next += 1)).padStart(4, '0')}`,
+    reason,
+    inventoryItemId: 'nachos',
+    quantityDelta,
+    unitCost: '50.0000',
+    orderId: null,
+    outletId: null,
+    at,
+    ...extra,
+  })
+  const varianceOf = (movements: Move[]) => profitFigures(raw({ movements })).countVarianceCents
+
+  test("an opening count and the same day's fix to it change nothing (Loly's: 500 typed for 10, then counted 10)", () => {
+    const movements = [move('stocktake', '500.0000', AT), move('stocktake', '-490.0000', AT + HOUR_MS)]
+    expect(varianceOf(movements)).toBe(0)
+    expect(profitFigures(raw({ movements })).uncostedMovements).toBe(0)
+  })
+
+  test('the first count of a shelf that sold before it was ever counted is its opening', () => {
+    const movements = [move('sale', '-17.0000', AT - 3 * DAY_MS), move('stocktake', '29.0000', AT)]
+    expect(varianceOf(movements)).toBe(0)
+  })
+
+  test('a delivery is a baseline too: counting less after selling from it is a loss', () => {
+    const movements = [move('receive', '10.0000', AT), move('sale', '-3.0000', AT + HOUR_MS), move('stocktake', '-2.0000', AT + 2 * HOUR_MS)]
+    expect(varianceOf(movements)).toBe(2 * 5_000)
+  })
+
+  test('a count after a sale from the shelf measures it, even on the opening day', () => {
+    const movements = [move('stocktake', '10.0000', AT), move('sale', '-1.0000', AT + HOUR_MS), move('stocktake', '-2.0000', AT + 2 * HOUR_MS)]
+    expect(varianceOf(movements)).toBe(2 * 5_000)
+  })
+
+  test('a count on a later business day measures the shelf, sold from or not (oil used without a recipe)', () => {
+    const movements = [move('stocktake', '10.0000', AT), move('stocktake', '-3.0000', AT + DAY_MS)]
+    expect(varianceOf(movements)).toBe(3 * 5_000)
+  })
+
+  test('shelves are an item at one branch: another item or branch never sets this one up', () => {
+    const movements = [
+      move('stocktake', '10.0000', AT - DAY_MS, { inventoryItemId: 'cheese' }),
+      move('stocktake', '10.0000', AT - DAY_MS, { outletId: 'b-1' }),
+      move('stocktake', '4.0000', AT),
+    ]
+    expect(varianceOf(movements)).toBe(0)
+    const later = [move('stocktake', '10.0000', AT - DAY_MS), move('stocktake', '-1.0000', AT, { outletId: 'b-1' })]
+    expect(varianceOf(later)).toBe(0)
+  })
+
+  test("an opening count before the window still makes a later fix inside it a measurement only when a day passed", () => {
+    const openedYesterday = [move('stocktake', '500.0000', START - HOUR_MS), move('stocktake', '-490.0000', START + HOUR_MS)]
+    // Opened Sep 30 23:00 Manila, fixed Oct 1 01:00: a different business day, so it is a count.
+    expect(varianceOf(openedYesterday)).toBe(490 * 5_000)
+  })
+
+  test('the trend leaves opening counts out too', () => {
+    const movements = [move('stocktake', '500.0000', AT), move('stocktake', '-490.0000', AT + HOUR_MS)]
+    const rows = profitFiguresByPeriod(raw({ movements }), 'day')
+    expect(rows.every((row) => row.countVarianceCents === 0)).toBe(true)
+  })
+})
+
+describe('profit: a count gives back what counts took, never more', () => {
+  const HOUR_MS = 60 * 60 * 1000
+  const DAY_MS = 24 * HOUR_MS
+  type Move = ProfitRawInput['movements'][number]
+  let next = 0
+  const move = (reason: string, quantityDelta: string, at: number, extra: Partial<Move> = {}): Move => ({
+    id: `m-${String((next += 1)).padStart(4, '0')}`,
+    reason,
+    inventoryItemId: 'egg',
+    quantityDelta,
+    unitCost: '6.0000',
+    orderId: null,
+    outletId: null,
+    at,
+    ...extra,
+  })
+  // Counted (and sold from) the day before, so every count below measures the shelf.
+  const opened = () => [move('stocktake', '30.0000', AT - 2 * DAY_MS), move('sale', '-1.0000', AT - 2 * DAY_MS + HOUR_MS)]
+  const varianceOf = (movements: Move[]) => profitFigures(raw({ movements })).countVarianceCents
+
+  test("eggs bought without a delivery and counted in are not a negative cost (Loly's: +22 eggs after selling)", () => {
+    expect(varianceOf([...opened(), move('stocktake', '22.0000', AT)])).toBe(0)
+  })
+
+  test('a recount fixing a miscount gives the loss back (Chicken -4, then +5 a minute later)', () => {
+    const movements = [...opened(), move('stocktake', '-4.0000', AT, { unitCost: '80.0000' }), move('stocktake', '5.0000', AT + 60_000, { unitCost: '80.0000' })]
+    expect(varianceOf(movements)).toBe(0)
+  })
+
+  test('a loss in an earlier window can be given back in this one, and only that much', () => {
+    const movements = [
+      ...opened(),
+      move('stocktake', '-3.0000', START - HOUR_MS),
+      move('sale', '-1.0000', START + HOUR_MS),
+      move('stocktake', '10.0000', AT),
+    ]
+    expect(varianceOf(movements)).toBe(-3 * 600)
+  })
+
+  test('a loss after a gain and a sale still counts in full', () => {
+    const movements = [...opened(), move('stocktake', '10.0000', AT), move('sale', '-1.0000', AT + HOUR_MS), move('stocktake', '-4.0000', AT + DAY_MS)]
+    expect(varianceOf(movements)).toBe(4 * 600)
+  })
+
+  test("a count typed too high and fixed seconds later is no loss (Uncle Drei: +2,997.51 kg, then -2,997)", () => {
+    const movements = [...opened(), move('stocktake', '2997.5100', AT, { unitCost: '255.0000' }), move('stocktake', '-2997.0000', AT + 9_000, { unitCost: '255.0000' })]
+    expect(varianceOf(movements)).toBe(0)
+  })
+
+  test('back-to-back counts are one recount: the last one carries what they found together', () => {
+    const movements = [...opened(), move('stocktake', '-5.0000', AT), move('stocktake', '2.0000', AT + HOUR_MS)]
+    const figures = profitFigures(raw({ movements }))
+    expect(figures.countVarianceCents).toBe(3 * 600)
+    const byDay = profitFiguresByPeriod(raw({ movements: [...opened(), move('stocktake', '-5.0000', AT), move('stocktake', '2.0000', AT + DAY_MS)] }), 'day')
+    expect(byDay.map((row) => row.countVarianceCents)).toEqual([0, 3 * 600])
+  })
+
+  test('a delivery between two counts makes them two counts', () => {
+    const movements = [...opened(), move('stocktake', '-5.0000', AT), move('receive', '10.0000', AT + HOUR_MS), move('stocktake', '2.0000', AT + 2 * HOUR_MS)]
+    expect(varianceOf(movements)).toBe(5 * 600 - 2 * 600)
+  })
+
+  test('a report never reads counts written after its window', () => {
+    const movements = [...opened(), move('stocktake', '-5.0000', END - HOUR_MS), move('stocktake', '5.0000', END + HOUR_MS)]
+    expect(varianceOf(movements)).toBe(5 * 600)
+  })
+
+  test('each shelf keeps its own balance, and a count without a cost is uncosted, not given back', () => {
+    const movements = [
+      ...opened(),
+      move('stocktake', '-2.0000', AT),
+      move('stocktake', '5.0000', AT + HOUR_MS, { unitCost: null }),
+      move('stocktake', '5.0000', AT + 2 * HOUR_MS, { outletId: 'b-1' }),
+    ]
+    const figures = profitFigures(raw({ movements }))
+    expect(figures.countVarianceCents).toBe(2 * 600)
+    expect(figures.uncostedMovements).toBe(1)
+  })
+
+  test('counts at the same instant are taken in id order: the last id carries the recount', () => {
+    const last = move('stocktake', '-3.0000', AT, { id: 'm-b' })
+    const first = move('stocktake', '1.0000', AT, { id: 'm-a' })
+    const facts = profitFacts(raw({ movements: [...opened(), last, first] })).filter((fact) => fact.kind === 'movement' && fact.reason === 'stocktake')
+    expect(facts.map((fact) => (fact.kind === 'movement' ? fact.cents : null))).toEqual([2 * 600, 0])
   })
 })

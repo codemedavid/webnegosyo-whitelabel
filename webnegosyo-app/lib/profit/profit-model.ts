@@ -26,7 +26,10 @@
  * Losses (shown as their own line, included by default)
  *   waste movements + stock-count variance, both at frozen cost. A count that
  *   finds LESS than the ledger expected is a loss; one that finds more gives
- *   it back (net variance: ingredient cost is what was really used up).
+ *   it back (net variance: ingredient cost is what was really used up). An
+ *   OPENING count (a shelf's first count, or a same-day fix to it before it
+ *   sold: profit-facts.ts isOpeningCount) sets the shelf up and is not
+ *   variance: "Opening stock 500" is stock the ledger never knew, not a gain.
  *
  * Ingredient cost (Sangkap)
  *   tracks stock   recipe COGS + losses + ingredients-group expenses that did

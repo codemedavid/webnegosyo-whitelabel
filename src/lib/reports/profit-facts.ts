@@ -53,7 +53,11 @@ export interface ProfitScope {
 }
 
 export interface LedgerMovement {
+  /** stock_movements.id: orders counts written at the same instant. */
+  id: string
   reason: string
+  /** stock_movements.inventory_item_id: with `outletId`, the shelf that moved. */
+  inventoryItemId: string
   quantityDelta: Numeric
   unitCost: Numeric | null
   /** stock_movements.order_id (text). */
@@ -289,13 +293,108 @@ function reversedOrderIds(orders: readonly ReportOrder[]): ReadonlySet<string> {
   return new Set(orders.filter((order) => !isLiveOrder(order)).map((order) => order.id))
 }
 
+/** Movements that put stock on a shelf the ledger can trust: the first of them is the shelf's baseline. */
+const BASELINE_REASONS: ReadonlySet<string> = new Set(['stocktake', 'receive', 'transfer_in'])
+
+function isSameShelf(a: LedgerMovement, b: LedgerMovement): boolean {
+  return a.inventoryItemId === b.inventoryItemId && a.outletId === b.outletId
+}
+
+/**
+ * An OPENING count sets a shelf up; it does not measure it. The shelf's
+ * baseline is its first count, delivery or transfer in (the count itself when
+ * nothing came before, e.g. a shelf that sold before it was ever counted). A
+ * count on the baseline's business day with no sale from the shelf in between
+ * is the opening count or a fix to it ("500" typed for "10", corrected an hour
+ * later). Its delta is stock the ledger never knew about, not stock that went
+ * missing or turned up, so it is no ingredient cost. A count on a later day,
+ * or after the shelf sold, measures it. `ledger` = every movement the caller
+ * can see, any time. SQL: reporting.profit_facts `openings`.
+ */
+export function isOpeningCount(move: LedgerMovement, ledger: readonly LedgerMovement[], schedule?: CutoffSchedule): boolean {
+  if (move.reason !== 'stocktake') return false
+  const shelf = ledger.filter((other) => isSameShelf(other, move))
+  const baselineAt = shelf
+    .filter((other) => BASELINE_REASONS.has(other.reason) && other.at <= move.at)
+    .reduce((earliest, other) => Math.min(earliest, other.at), move.at)
+  if (businessDayOf(baselineAt, schedule) !== businessDayOf(move.at, schedule)) return false
+  return !shelf.some((other) => other.reason === 'sale' && other.at > baselineAt && other.at < move.at)
+}
+
+interface ShelfWalk {
+  /** Losses on the shelf not yet given back, centavos. */
+  balance: number
+  costs: [LedgerMovement, number | null][]
+}
+
+const byTimeThenId = (a: LedgerMovement, b: LedgerMovement): number => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
+/**
+ * Back-to-back counts of a shelf (nothing else moved it in between) are ONE
+ * recount: "2,997.51" typed and fixed to "0.51" nine seconds later.
+ */
+function recounts(counts: readonly LedgerMovement[], others: readonly LedgerMovement[]): LedgerMovement[][] {
+  return counts.reduce<LedgerMovement[][]>((runs, count) => {
+    const run = runs[runs.length - 1]
+    const previous = run?.[run.length - 1]
+    const isRecount = previous !== undefined && !others.some((other) => other.at > previous.at && other.at < count.at)
+    return isRecount ? [...runs.slice(0, -1), [...run, count]] : [...runs, [count]]
+  }, [])
+}
+
+/** One recount: its last costed count carries the step, the rest cost 0, an uncosted one stays null. */
+function walkRecount(walk: ShelfWalk, run: readonly LedgerMovement[]): ShelfWalk {
+  const priced = run.map((count) => [count, movementCostCents(count.quantityDelta, count.unitCost)] as const)
+  const costed = priced.filter(([, cents]) => cents !== null)
+  if (costed.length === 0) return { ...walk, costs: [...walk.costs, ...priced.map(([count]): [LedgerMovement, null] => [count, null])] }
+  const carrier = costed[costed.length - 1][0]
+  const balance = Math.max(0, walk.balance + costed.reduce((sum, [, cents]) => sum + (cents ?? 0), 0))
+  const step = balance - walk.balance + 0
+  return {
+    balance,
+    costs: [...walk.costs, ...priced.map(([count, cents]): [LedgerMovement, number | null] => [count, cents === null ? null : count === carrier ? step : 0])],
+  }
+}
+
+/**
+ * What each count that measures its shelf (not an opening count) costs.
+ * Back-to-back counts are one recount (`recounts`). A recount that finds less
+ * is a loss. One that finds more gives back what the shelf's earlier counts
+ * took, never more: stock beyond that arrived without a delivery being
+ * recorded (a store that restocks by counting), and the sales that used it
+ * were already costed. So the shelf keeps a balance of losses not yet given
+ * back, in centavos at each count's frozen cost, over its counts written
+ * before `end` (earlier windows included; nothing written later, so a closed
+ * window's figure never changes), in time then id order.
+ * SQL: reporting.profit_facts `measured` .. `walked`.
+ */
+function countCosts(ledger: readonly LedgerMovement[], end: number, schedule?: CutoffSchedule): ReadonlyMap<LedgerMovement, number | null> {
+  // Everything a count's cost depends on was written before it, so `end` bounds the read.
+  const shelves = ledger
+    .filter((move) => move.at < end)
+    .reduce((map, move) => {
+      const key = `${move.inventoryItemId}|${move.outletId ?? ''}`
+      return map.set(key, [...(map.get(key) ?? []), move])
+    }, new Map<string, LedgerMovement[]>())
+  return new Map(
+    [...shelves.values()].flatMap((shelf) => {
+      const counts = shelf.filter((move) => move.reason === 'stocktake' && !isOpeningCount(move, shelf, schedule))
+      const others = shelf.filter((move) => move.reason !== 'stocktake')
+      return recounts([...counts].sort(byTimeThenId), others).reduce<ShelfWalk>(walkRecount, { balance: 0, costs: [] }).costs
+    }),
+  )
+}
+
 function movementFacts(input: ProfitRawInput): ProfitFact[] {
   const { scope } = input
   const reversed = reversedOrderIds(input.orders)
+  const counted = countCosts(input.movements, scope.end, input.schedule)
   return input.movements.flatMap((move): ProfitFact[] => {
     if (!isUsageReason(move.reason) || !inWindow(scope, move.at) || !inBranch(scope, move.outletId)) return []
     if (ORDER_REASONS.has(move.reason) && move.orderId !== null && reversed.has(move.orderId)) return []
-    return [{ kind: 'movement', day: businessDayOf(move.at, input.schedule), reason: move.reason, cents: movementCostCents(move.quantityDelta, move.unitCost) }]
+    if (move.reason === 'stocktake' && !counted.has(move)) return []
+    const cents = move.reason === 'stocktake' ? (counted.get(move) ?? null) : movementCostCents(move.quantityDelta, move.unitCost)
+    return [{ kind: 'movement', day: businessDayOf(move.at, input.schedule), reason: move.reason, cents }]
   })
 }
 
