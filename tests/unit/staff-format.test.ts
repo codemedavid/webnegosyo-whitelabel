@@ -8,6 +8,14 @@ describe('formatDayLabel', () => {
     expect(formatDayLabel('2026-09-18', today)).toBe('Yesterday')
   })
 
+  test("names the store's business day as today when given one (1am, 3am cutoff)", () => {
+    const oneAm = '2026-09-19T17:00:00Z' // 1am Manila on the 20th
+    expect(formatDayLabel('2026-09-19', oneAm, '2026-09-19')).toBe('Today')
+    expect(formatDayLabel('2026-09-18', oneAm, '2026-09-19')).toBe('Yesterday')
+    // Without it, the calendar day: the 19th is yesterday.
+    expect(formatDayLabel('2026-09-19', oneAm)).toBe('Yesterday')
+  })
+
   test('older days read as a calendar date, weekday first', () => {
     expect(formatDayLabel('2026-09-14', today)).toBe('Mon, 14 Sep 2026')
   })

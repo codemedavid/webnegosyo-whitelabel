@@ -12,13 +12,15 @@
  *   report that hides the busiest register is not a report.
  * - Someone removed from the roster keeps their history, flagged `isFormer`.
  *   Deleting an account must not rewrite last month's takings.
- * - Days are Manila days (`toBusinessDayKey`), the same boundary the database
- *   numbers orders by. A UTC cut would move the dinner rush to tomorrow.
+ * - Days are the store's BUSINESS days (`tradingDayOf` with its cutoff
+ *   schedule; Manila midnight when none is set), the same boundary the
+ *   database numbers orders by. A night shift that runs past midnight stays
+ *   one day.
  *
  * Pure: the pages fetch, this arranges.
  */
 
-import { toBusinessDayKey } from '@/lib/inventory/business-day'
+import { MIDNIGHT_SCHEDULE, tradingDayOf, type CutoffSchedule } from '@/lib/business-day/trading-day'
 import type { StaffRecord } from '@/lib/staff-service'
 import {
   classifyEvent,
@@ -301,17 +303,18 @@ function countEvent(day: DayActivity, event: OrderStatusEvent): DayActivity {
 export function groupActivityByDay(
   events: readonly OrderStatusEvent[],
   shifts: readonly StaffShiftRecord[],
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE,
 ): DayActivity[] {
   const days = new Map<string, DayActivity>()
 
   for (const event of events) {
-    const dayKey = toBusinessDayKey(event.occurredAt)
+    const dayKey = tradingDayOf(event.occurredAt, schedule)
     const day = days.get(dayKey) ?? emptyDay(dayKey)
     days.set(dayKey, { ...countEvent(day, event), events: [...day.events, event] })
   }
 
   for (const shift of shifts) {
-    const dayKey = toBusinessDayKey(shift.openedAt)
+    const dayKey = tradingDayOf(shift.openedAt, schedule)
     const day = days.get(dayKey) ?? emptyDay(dayKey)
     days.set(dayKey, { ...day, shifts: [...day.shifts, shift] })
   }

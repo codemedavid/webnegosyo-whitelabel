@@ -354,3 +354,61 @@ describe("computeCustomerInsights", () => {
     expect(result.topCustomers.every((c) => c.contact === "")).toBe(true);
   });
 });
+
+describe("business-day schedule (3 AM cutoff)", () => {
+  const THREE_AM = [{ effectiveFrom: "2026-01-01", cutoffMinutes: 180 }];
+  // Saturday 2026-09-05 01:30 Manila == Friday 17:30Z: the tail of Friday night.
+  const LATE = Date.parse("2026-09-04T17:30:00.000Z");
+  // Saturday 2026-09-05 10:00 Manila: Saturday's business day either way.
+  const MORNING = T0;
+
+  it("files a 1:30 AM payment under the previous business day", () => {
+    const orders = [
+      order({ id: "a", createdAtMs: LATE, total: 100, paymentMethod: "Cash" }),
+      order({ id: "b", createdAtMs: MORNING, total: 50, paymentMethod: "Cash" }),
+    ];
+    expect(computePaymentMethodAnalytics(orders, THREE_AM).dailyBreakdown).toEqual([
+      { date: "2026-09-04", methods: { Cash: 100 } },
+      { date: "2026-09-05", methods: { Cash: 50 } },
+    ]);
+    // No schedule: the Manila calendar date, as before.
+    expect(computePaymentMethodAnalytics(orders).dailyBreakdown).toEqual([
+      { date: "2026-09-05", methods: { Cash: 150 } },
+    ]);
+  });
+
+  it("files a 1:30 AM upsell under the previous business day", () => {
+    const events = [event("upsell_shown", LATE), event("upsell_converted", LATE), event("upsell_shown", MORNING)];
+    expect(computeUpsellTrends(events, [], THREE_AM).dailyRates).toEqual([
+      { date: "2026-09-04", rate: 1 },
+      { date: "2026-09-05", rate: 0 },
+    ]);
+    expect(computeUpsellTrends(events, []).dailyRates).toEqual([{ date: "2026-09-05", rate: 0.5 }]);
+  });
+
+  it("files a 1:30 AM order under the previous business day in the trend", () => {
+    const orders = [order({ id: "a", createdAtMs: LATE }), order({ id: "b", createdAtMs: MORNING })];
+    expect(computeTrends(orders, THREE_AM).map((d) => d.date)).toEqual(["2026-09-04", "2026-09-05"]);
+    expect(computeTrends(orders).map((d) => d.date)).toEqual(["2026-09-05"]);
+  });
+
+  it("puts a 1:30 AM Saturday order on Friday's row of the heatmap, at hour 1", () => {
+    const orders = [order({ id: "a", createdAtMs: LATE })];
+    const cell = (result: ReturnType<typeof computeOrderHeatmap>, day: number, hour: number) =>
+      result.heatmap.find((c) => c.day === day && c.hour === hour)?.count;
+
+    const scheduled = computeOrderHeatmap(orders, THREE_AM);
+    expect(cell(scheduled, 5, 1)).toBe(1); // Friday, 1 AM wall clock
+    expect(cell(scheduled, 6, 1)).toBe(0);
+
+    const calendar = computeOrderHeatmap(orders);
+    expect(cell(calendar, 6, 1)).toBe(1); // Saturday, as before
+    expect(cell(calendar, 5, 1)).toBe(0);
+  });
+
+  it("gives exactly the calendar answer with an empty schedule", () => {
+    const orders = [order({ id: "a", createdAtMs: LATE }), order({ id: "b", createdAtMs: MORNING })];
+    expect(computeOrderHeatmap(orders, [])).toEqual(computeOrderHeatmap(orders));
+    expect(computePaymentMethodAnalytics(orders, [])).toEqual(computePaymentMethodAnalytics(orders));
+  });
+});

@@ -26,9 +26,12 @@ function formatCalendarDate(date: Date): string {
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`
 }
 
-/** `Today`, `Yesterday`, or `Mon, 14 Sep 2026`. */
-export function formatDayLabel(dayKey: string, nowIso: string): string {
-  const todayKey = toBusinessDayKey(nowIso)
+/**
+ * `Today`, `Yesterday`, or `Mon, 14 Sep 2026`. `todayKey` is the store's
+ * business day now (`tradingDayOf(nowIso, schedule)`) when the days were
+ * grouped by one; it defaults to the Manila calendar day.
+ */
+export function formatDayLabel(dayKey: string, nowIso: string, todayKey: string = toBusinessDayKey(nowIso)): string {
   if (dayKey === todayKey) return 'Today'
 
   const yesterdayKey = toBusinessDayKey(

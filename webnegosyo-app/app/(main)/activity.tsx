@@ -31,6 +31,7 @@ import { useConnectivity } from "../../lib/offline/use-connectivity";
 import { useAccountBranchScope, useBranchScope } from "../../lib/use-branch-scope";
 import { useOutlets } from "../../lib/use-outlets";
 import { useAuthStore } from "../../stores/auth-store";
+import { useTradingDay } from "../../lib/business-day/use-trading-day";
 import { colors, radius, spacing, typography } from "../../theme/colors";
 
 type Segment = "review" | "activity" | "summary";
@@ -113,12 +114,15 @@ export default function ActivityScreen() {
 
   const isStoreWide = accountScope.kind === "all";
   const drilledOutletId = scope.kind === "branch" ? scope.outletId : null;
-  // Periods start at Manila midnight; the hour is precise enough and keeps the
-  // feed's cache key from changing every minute.
+  // Periods start at the store's business-day cutoff (Manila midnight without
+  // one); the hour is precise enough and keeps the feed's cache key from
+  // changing every minute.
   const hourIso = `${nowIso.slice(0, 13)}:00:00.000Z`;
+  const { schedule } = useTradingDay();
   const query = useMemo(
-    () => (tenantId ? toActivityQuery(filters, { tenantId, nowIso: hourIso, isStoreWide, drilledOutletId }) : null),
-    [tenantId, filters, hourIso, isStoreWide, drilledOutletId],
+    () =>
+      tenantId ? toActivityQuery(filters, { tenantId, nowIso: hourIso, isStoreWide, drilledOutletId, schedule }) : null,
+    [tenantId, filters, hourIso, isStoreWide, drilledOutletId, schedule],
   );
   const feed = useActivityFeed(query, { client: platformActivityClient, isOnline: !isOffline });
   const review = useMarkReviewed(platformActivityClient, tenantId);

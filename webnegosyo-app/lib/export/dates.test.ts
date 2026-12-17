@@ -44,3 +44,21 @@ describe("exportFileName", () => {
     );
   });
 });
+
+describe("business-day schedule (3 AM cutoff)", () => {
+  const THREE_AM = [{ effectiveFrom: "2026-01-01", cutoffMinutes: 180 }];
+
+  it("formatExportDay names a 1 AM moment's business day; the date-time stays wall clock", () => {
+    // AUG_18_PAST_MIDNIGHT is Aug 18 01:00 Manila.
+    expect(formatExportDay(AUG_18_PAST_MIDNIGHT, undefined, THREE_AM)).toBe("2026-08-17");
+    expect(formatExportDay(AUG_18_PAST_MIDNIGHT)).toBe("2026-08-18");
+    expect(formatExportDateTime(AUG_18_PAST_MIDNIGHT)).toBe("2026-08-18 01:00");
+  });
+
+  it("exportFileName does not name the calendar day a cutoff-to-cutoff window spills into", () => {
+    const start = Date.UTC(2026, 7, 16, 19, 0, 0); // Aug 17 03:00 Manila
+    expect(exportFileName("sales", { startMs: start, endMs: start + DAY_MS }, undefined, THREE_AM)).toBe(
+      "sales_2026-08-17.csv"
+    );
+  });
+});

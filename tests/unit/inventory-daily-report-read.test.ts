@@ -137,6 +137,24 @@ describe('getDailyInventoryReport', () => {
     ])
   })
 
+  test("follows the store's business day: a 3 AM cutoff reads 3 AM to 3 AM, the night's 1 AM movements included", async () => {
+    // A bar open until 2 AM sells Friday's last rounds on Saturday's date.
+    const schedule = [{ effectiveFrom: '2026-01-01', cutoffMinutes: 180 }]
+
+    const report = await getDailyInventoryReport(TENANT, '2026-07-29', null, schedule)
+
+    expect(recorded.stock_movements.ranges).toContainEqual(['gte:created_at', '2026-07-28T19:00:00.000Z'])
+    expect(recorded.stock_movements.ranges).toContainEqual(['lt:created_at', '2026-07-29T19:00:00.000Z'])
+    expect(report.cutoffMinutes).toBe(180)
+  })
+
+  test('no cutoff set: the same midnight window as before, cutoff 0', async () => {
+    const report = await getDailyInventoryReport(TENANT, '2026-07-29', null, [])
+
+    expect(recorded.stock_movements.ranges).toContainEqual(['gte:created_at', '2026-07-28T16:00:00.000Z'])
+    expect(report.cutoffMinutes).toBe(0)
+  })
+
   test('never reaches for the service-role client', async () => {
     // Act
     await getDailyInventoryReport(TENANT, '2026-07-29')

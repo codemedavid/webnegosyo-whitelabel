@@ -14,6 +14,7 @@ import type { StoreActivityEvent } from "../../lib/activity/store-event";
 import { useActivityFeed } from "../../lib/activity/use-activity-feed";
 import { useConnectivity } from "../../lib/offline/use-connectivity";
 import { useAuthStore } from "../../stores/auth-store";
+import { useTradingDay } from "../../lib/business-day/use-trading-day";
 import { colors, spacing } from "../../theme/colors";
 
 const PERIODS: readonly { label: string; value: ActivityPeriod }[] = [
@@ -39,12 +40,20 @@ export default function MyActivityScreen() {
 
   const nowIso = new Date().toISOString();
   const hourIso = `${nowIso.slice(0, HOUR_KEY_LENGTH)}:00:00.000Z`;
+  // "Today" is the store's business day (it turns over at the cutoff).
+  const { schedule } = useTradingDay();
   const query = useMemo(
     () =>
       isAllowed && userId && tenantId
-        ? toActivityQuery(myActivityFilters(userId, period), { tenantId, nowIso: hourIso, isStoreWide: false, drilledOutletId: null })
+        ? toActivityQuery(myActivityFilters(userId, period), {
+            tenantId,
+            nowIso: hourIso,
+            isStoreWide: false,
+            drilledOutletId: null,
+            schedule,
+          })
         : null,
-    [isAllowed, userId, tenantId, period, hourIso],
+    [isAllowed, userId, tenantId, period, hourIso, schedule],
   );
   const feed = useActivityFeed(query, { client: platformActivityClient, isOnline: status !== "offline" });
   const openEvent = useCallback((event: StoreActivityEvent) => setSelected(event), []);

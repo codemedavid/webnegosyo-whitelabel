@@ -7,6 +7,11 @@
  * identical — same exclusions, same rounding, same local-day bucketing — is
  * what makes a merchant's figures the same on both backends. Nothing in this
  * file reads a clock or a client; the caller has already applied the window.
+ *
+ * The day-bucketing functions take an optional business-day `schedule`
+ * (`business-day/trading-day.ts`); the platform adapter passes the store's.
+ * Without one (or with an empty one) every day is the Manila calendar date,
+ * the Convex rule, unchanged.
  */
 
 import { localDateKey, localDayOfWeek, localHour } from "./analytics-time";
@@ -15,6 +20,21 @@ import { resolveOrderIdentityKey } from "../customer-identity";
 import { orderMethodSlices, type AnalyticsPayment, type MethodSlice } from "./analytics-payment-slices";
 
 export type { AnalyticsPayment } from "./analytics-payment-slices";
+
+/**
+ * The day an instant counts toward: the store's business day when it has a
+ * cutoff schedule (a 1 AM sale on a 3 AM store is the night before's), the
+ * Manila calendar date otherwise, exactly as before.
+ */
+function dayKeyOf(atMs: number, schedule: CutoffSchedule): string {
+  return schedule.length === 0 ? localDateKey(atMs) : tradingDayOf(new Date(atMs).toISOString(), schedule);
+}
+
+/** Day of week (0=Sun..6=Sat) of the business day an instant counts toward. */
+function dayOfWeekOf(atMs: number, schedule: CutoffSchedule): number {
+  if (schedule.length === 0) return localDayOfWeek(atMs);
+  return new Date(`${dayKeyOf(atMs, schedule)}T00:00:00.000Z`).getUTCDay();
+}
 
 export interface AnalyticsOrder {
   id: string;
@@ -89,14 +109,16 @@ export function computeBundleAnalytics(events: readonly AnalyticsEvent[]) {
   return { viewed, added, conversionRate: ratio(added, viewed) };
 }
 
+/** Daily rates are per business day with a `schedule`, per Manila date without one. */
 export function computeUpsellTrends(
   events: readonly AnalyticsEvent[],
-  items: readonly AnalyticsItem[]
+  items: readonly AnalyticsItem[],
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE
 ) {
   const daily = new Map<string, { shown: number; converted: number }>();
   for (const e of events) {
     if (e.type !== "upsell_shown" && e.type !== "upsell_converted") continue;
-    const date = localDateKey(e.createdAtMs);
+    const date = dayKeyOf(e.createdAtMs, schedule);
     const bucket = daily.get(date) ?? { shown: 0, converted: 0 };
     daily.set(date, {
       shown: bucket.shown + (e.type === "upsell_shown" ? 1 : 0),
@@ -145,10 +167,7 @@ export function computeTrends(orders: readonly AnalyticsOrder[], schedule: Cutof
   const byDay = new Map<string, { totalOrders: number; totalRevenue: number }>();
   for (const order of orders) {
     if (isCancelled(order)) continue;
-    const date =
-      schedule.length === 0
-        ? localDateKey(order.createdAtMs)
-        : tradingDayOf(new Date(order.createdAtMs).toISOString(), schedule);
+    const date = dayKeyOf(order.createdAtMs, schedule);
     const d = byDay.get(date) ?? { totalOrders: 0, totalRevenue: 0 };
     byDay.set(date, { totalOrders: d.totalOrders + 1, totalRevenue: d.totalRevenue + order.total });
   }
@@ -263,7 +282,11 @@ export function computeSalesAnalytics(
   };
 }
 
-export function computePaymentMethodAnalytics(orders: readonly AnalyticsOrder[]) {
+/** The daily breakdown is per business day with a `schedule`, per Manila date without one. */
+export function computePaymentMethodAnalytics(
+  orders: readonly AnalyticsOrder[],
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE
+) {
   const live = orders.filter((o) => !isCancelled(o));
 
   const methods = groupByMethod(live).map(({ key, revenue, count }) => ({
@@ -276,7 +299,7 @@ export function computePaymentMethodAnalytics(orders: readonly AnalyticsOrder[])
 
   const daily = new Map<string, Record<string, number>>();
   for (const order of live) {
-    const date = localDateKey(order.createdAtMs);
+    const date = dayKeyOf(order.createdAtMs, schedule);
     const day = orderMethodSlices(order).reduce<Record<string, number>>(
       (acc, slice: MethodSlice) => ({ ...acc, [slice.method]: (acc[slice.method] ?? 0) + slice.amount }),
       daily.get(date) ?? {}
@@ -291,11 +314,20 @@ export function computePaymentMethodAnalytics(orders: readonly AnalyticsOrder[])
   return { methods, dailyBreakdown };
 }
 
-export function computeOrderHeatmap(orders: readonly AnalyticsOrder[]) {
+/**
+ * Orders per weekday × hour. With a `schedule` the WEEKDAY is the business
+ * day's (a 1 AM Saturday sale on a 3 AM store is Friday night's) while the
+ * HOUR stays the wall clock, as the web's `report_sales_by_hour` does; without
+ * one both are the Manila calendar's, as before.
+ */
+export function computeOrderHeatmap(
+  orders: readonly AnalyticsOrder[],
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE
+) {
   const counts = new Map<string, number>();
   for (const order of orders) {
     if (isCancelled(order)) continue;
-    const key = `${localDayOfWeek(order.createdAtMs)}-${localHour(order.createdAtMs)}`;
+    const key = `${dayOfWeekOf(order.createdAtMs, schedule)}-${localHour(order.createdAtMs)}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
 

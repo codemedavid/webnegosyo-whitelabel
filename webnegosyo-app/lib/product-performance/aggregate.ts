@@ -13,6 +13,13 @@
  */
 
 import { DAY_MS, localDateKey } from "../backends/analytics-time";
+import {
+  MIDNIGHT_SCHEDULE,
+  tradingDayOf,
+  tradingDayWindow,
+  type CutoffSchedule,
+} from "../business-day/trading-day";
+import { nextBusinessDayKey } from "../daily-report/business-day";
 import { normalizeName, parseLineModifiers } from "./modifiers";
 import type { CatalogProduct, LineModifier, SalesLine } from "./types";
 
@@ -127,6 +134,8 @@ interface BuildInput {
   catalog: ReadonlyMap<string, CatalogProduct>;
   window: PerformanceWindow;
   previous: PerformanceWindow | null;
+  /** The store's business-day cutoffs; the daily series is per business day. Empty = Manila days. */
+  schedule?: CutoffSchedule;
 }
 
 // --- shared helpers -------------------------------------------------------------
@@ -152,19 +161,41 @@ function distinctOrders(lines: readonly SalesLine[]): number {
   return new Set(lines.map((line) => line.orderId)).size;
 }
 
-/** Every Manila day the window covers, oldest first. */
-export function windowDayKeys(window: PerformanceWindow): string[] {
+function dayKeyOf(atMs: number, schedule: CutoffSchedule): string {
+  return schedule.length === 0 ? localDateKey(atMs) : tradingDayOf(new Date(atMs).toISOString(), schedule);
+}
+
+/**
+ * Every day the window covers, oldest first: the store's business days under a
+ * non-empty `schedule`, Manila calendar days without one (as before).
+ */
+export function windowDayKeys(window: PerformanceWindow, schedule: CutoffSchedule = MIDNIGHT_SCHEDULE): string[] {
   const keys: string[] = [];
-  for (let at = window.startMs; at < window.endMs; at += DAY_MS) {
-    keys.push(localDateKey(at));
+  if (schedule.length === 0) {
+    for (let at = window.startMs; at < window.endMs; at += DAY_MS) {
+      keys.push(localDateKey(at));
+    }
+    return keys;
+  }
+  // Stepped by day key, not by 24 h: the day a cutoff changes is longer or shorter.
+  for (
+    let key = dayKeyOf(window.startMs, schedule);
+    Date.parse(tradingDayWindow(key, schedule).startIso) < window.endMs;
+    key = nextBusinessDayKey(key)
+  ) {
+    keys.push(key);
   }
   return keys;
 }
 
-function dailySeries(lines: readonly SalesLine[], dayKeys: readonly string[]): DailyPoint[] {
+function dailySeries(
+  lines: readonly SalesLine[],
+  dayKeys: readonly string[],
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE
+): DailyPoint[] {
   const byDay = new Map(dayKeys.map((dateKey) => [dateKey, { dateKey, sales: 0, units: 0 }]));
   for (const line of lines) {
-    const point = byDay.get(localDateKey(line.createdAtMs));
+    const point = byDay.get(dayKeyOf(line.createdAtMs, schedule));
     if (!point) continue;
     byDay.set(point.dateKey, {
       ...point,
@@ -332,7 +363,7 @@ function productName(menuItemId: string, lines: readonly SalesLine[], catalog: R
 }
 
 export function buildProductPerformance(input: BuildInput & { menuItemId: string }): ProductPerformance {
-  const { lines, catalog, window, previous, menuItemId } = input;
+  const { lines, catalog, window, previous, menuItemId, schedule = MIDNIGHT_SCHEDULE } = input;
   const own = lines.filter((line) => line.menuItemId === menuItemId);
   const current = own.filter((line) => within(line, window));
   const parsed = parseAll(current, catalog);
@@ -355,7 +386,7 @@ export function buildProductPerformance(input: BuildInput & { menuItemId: string
     salesChange: change(sales, previousSales),
     addonRevenue: addonMoney.revenue,
     addonRevenueIsEstimate: addonMoney.isEstimate,
-    daily: dailySeries(current, windowDayKeys(window)),
+    daily: dailySeries(current, windowDayKeys(window, schedule), schedule),
     variationGroups: variationGroupsOf(parsed, units),
     addons,
   };
@@ -395,11 +426,11 @@ function groupByProduct(lines: readonly SalesLine[]): Map<string, SalesLine[]> {
 }
 
 export function buildStorePerformance(input: BuildInput): StorePerformance {
-  const { lines, catalog, window, previous } = input;
+  const { lines, catalog, window, previous, schedule = MIDNIGHT_SCHEDULE } = input;
   const current = lines.filter((line) => within(line, window));
   const previousLines = previous ? lines.filter((line) => within(line, previous)) : [];
   const parsed = parseAll(current, catalog);
-  const dayKeys = windowDayKeys(window);
+  const dayKeys = windowDayKeys(window, schedule);
 
   const sales = sumSales(current);
   const orders = distinctOrders(current);
@@ -414,6 +445,7 @@ export function buildStorePerformance(input: BuildInput): StorePerformance {
         window,
         previous,
         menuItemId,
+        schedule,
       });
       const top = detail.variationGroups[0]?.options[0];
       return {

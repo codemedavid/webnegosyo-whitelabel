@@ -36,7 +36,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { createConvexServerClient } from '@/lib/convex/server'
 import { resolveOrderBackend, type OrderBackendTenantFields } from '@/lib/order-backend'
-import { resolveBusinessDayWindow } from '@/lib/inventory/business-day'
+import { MIDNIGHT_SCHEDULE, tradingDayWindow, type CutoffSchedule } from '@/lib/business-day/trading-day'
 import { readPagesConcurrently } from '@/lib/dashboard/paged-read'
 import { fromCents } from '@/lib/reports/money'
 import { orderFigures } from '@/lib/reports/sales-model'
@@ -208,8 +208,10 @@ export async function getDailyRevenue(
   dayKey: string,
   deps: DailyRevenueDeps = {},
   outletId?: string | null,
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE,
 ): Promise<number | null> {
-  const { startIso, endIso } = resolveBusinessDayWindow(dayKey)
+  // The store's business day, the same window the stock movements are read on.
+  const { startIso, endIso } = tradingDayWindow(dayKey, schedule)
   const backend = resolveOrderBackend(tenant)
 
   try {

@@ -30,6 +30,7 @@ import {
 } from "../../../lib/staff-service";
 import { listOrderActivity, loadLastSeenAt } from "../../../lib/staff-activity/activity-service";
 import { staffPeriodWindow } from "../../../lib/staff-activity/period";
+import { useTradingDay } from "../../../lib/business-day/use-trading-day";
 import type { OrderActivityEvent } from "../../../lib/staff-activity/activity";
 import {
   buildStaffDirectory,
@@ -105,10 +106,12 @@ function StaffProfile({ userId }: { userId: string }) {
   // slower answer win, so the chip said one period and the figures another.
   const activityRequest = useRef(0);
 
+  // "Today" is the store's business day (it turns over at the cutoff).
+  const { schedule } = useTradingDay();
   const window = useMemo(
-    () => staffPeriodWindow(days, Date.now()),
+    () => staffPeriodWindow(days, Date.now(), schedule),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshTick re-reads the clock
-    [days, refreshTick],
+    [days, refreshTick, schedule],
   );
 
   const outletName = useCallback(

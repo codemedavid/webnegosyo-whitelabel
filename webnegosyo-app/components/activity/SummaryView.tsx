@@ -3,7 +3,9 @@ import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import type { FunctionReference } from "convex/server";
 
 import type { ActivityRpcClient } from "../../lib/activity/activity-repo";
-import { periodWindow } from "../../lib/activity/filters";
+import { dayStart } from "../../lib/activity/filters";
+import type { CutoffSchedule } from "../../lib/business-day/trading-day";
+import { useTradingDay } from "../../lib/business-day/use-trading-day";
 import type { StoreActivityEvent } from "../../lib/activity/store-event";
 import { buildSummaryModel, type SummaryStat } from "../../lib/activity/summary-model";
 import { buildPeopleRows, type PersonRow } from "../../lib/activity/summary-people";
@@ -46,10 +48,14 @@ interface SummaryViewProps {
   onOpenPerson: (person: PersonRow) => void;
 }
 
-function windowFor(days: SummaryPeriod, nowIso: string): { since: string; until: string; baselineSince: string } {
-  // Calendar days in Manila, counting today: Today = since midnight.
-  const todayStart = Date.parse(periodWindow("today", null, nowIso).since);
-  const since = new Date(todayStart - (days - 1) * DAY_MS).toISOString();
+function windowFor(
+  days: SummaryPeriod,
+  nowIso: string,
+  schedule: CutoffSchedule
+): { since: string; until: string; baselineSince: string } {
+  // Business days, counting today: Today = since the store's cutoff (Manila
+  // midnight without one); 7/30 days start that many business days back.
+  const since = dayStart(nowIso, days - 1, schedule);
   return { since, until: nowIso, baselineSince: new Date(Date.parse(nowIso) - BASELINE_DAYS * DAY_MS).toISOString() };
 }
 
@@ -69,8 +75,9 @@ export function SummaryView({
   onOpenPerson,
 }: SummaryViewProps) {
   const [days, setDays] = useState<SummaryPeriod>(1);
-  // Re-derived only when the period or the minute changes, so the query key is stable.
-  const window = useMemo(() => windowFor(days, nowIso), [days, nowIso]);
+  const { schedule } = useTradingDay();
+  // Re-derived only when the period, the minute or the schedule changes, so the query key is stable.
+  const window = useMemo(() => windowFor(days, nowIso, schedule), [days, nowIso, schedule]);
   const summary = useActivitySummary(tenantId ? { tenantId, outletId, ...window } : null, { client });
   const sales = useSafeQuery<SalesSnapshot>(getSalesAnalyticsRef, tenantId ? { daysBack: days } : "skip");
   const baselineSales = useSafeQuery<SalesSnapshot>(getSalesAnalyticsRef, tenantId ? { daysBack: BASELINE_DAYS } : "skip");

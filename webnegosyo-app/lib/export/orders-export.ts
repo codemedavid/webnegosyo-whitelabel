@@ -10,7 +10,8 @@
  */
 
 import { toCsv } from "./csv";
-import { formatExportDateTime } from "./dates";
+import { formatExportDateTime, formatExportDay } from "./dates";
+import { MIDNIGHT_SCHEDULE, type CutoffSchedule } from "../business-day/trading-day";
 import { DEFAULT_TZ_OFFSET_MS } from "../product-daily-analytics";
 import type { DateWindow } from "../product-analytics-filters";
 import { readOrderDiscount, type OrderDiscountPayload } from "../order-discount";
@@ -116,16 +117,27 @@ function describeDiscountLines(discount: OrderDiscountPayload | null): string {
     .join("; ");
 }
 
-/** One CSV row per order, newest first. */
+/**
+ * One CSV row per order, newest first.
+ *
+ * "Date" + "Time" are the wall clock the order was rung at. A store with a
+ * business-day cutoff (`schedule` non-empty) also gets a last "Business Day"
+ * column — the day the sale counts toward, so a 1:30 AM order on a 3 AM store
+ * reads "Date 2026-09-05, Time 01:30, Business Day 2026-09-04". Stores without
+ * a cutoff get exactly the columns they always had.
+ */
 export function buildOrdersCsv(
   orders: readonly ExportOrderInput[],
   itemsByOrder: ReadonlyMap<string, ExportOrderItemInput[]>,
-  offsetMs: number = DEFAULT_TZ_OFFSET_MS
+  offsetMs: number = DEFAULT_TZ_OFFSET_MS,
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE
 ): string {
+  const hasBusinessDay = schedule.length > 0;
   const sorted = [...orders].sort((a, b) => b._creationTime - a._creationTime);
   const rows = sorted.map((order) => {
     const [date, time] = formatExportDateTime(order._creationTime, offsetMs).split(" ");
     const discount = readOrderDiscount(order);
+    const businessDay = hasBusinessDay ? [formatExportDay(order._creationTime, offsetMs, schedule)] : [];
     return [
       order._id,
       date,
@@ -145,9 +157,10 @@ export function buildOrdersCsv(
       describeDiscountLines(discount),
       order.total,
       order.amountPaid,
+      ...businessDay,
     ];
   });
-  return toCsv(ORDER_HEADERS, rows);
+  return toCsv(hasBusinessDay ? [...ORDER_HEADERS, "Business Day"] : ORDER_HEADERS, rows);
 }
 
 export interface ExportCoverageInput {

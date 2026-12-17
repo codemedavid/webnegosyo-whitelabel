@@ -22,6 +22,7 @@ import { useSafeQuery, useSafeMutation, useSafeAction } from "../../lib/hooks";
 import { useBranchScope } from "../../lib/use-branch-scope";
 import { filterOrdersToScope } from "../../lib/branch-scope";
 import { useAuthStore } from "../../stores/auth-store";
+import { useTradingDay } from "../../lib/business-day/use-trading-day";
 import { useHasPermission } from "../../lib/use-has-permission";
 import { DEMO_READONLY_MESSAGE } from "../../lib/demo";
 import { hasLiveOrderBackend } from "../../lib/order-backend";
@@ -163,6 +164,9 @@ export default function ProductAnalyticsScreen() {
   const tenantId = useAuthStore((s) => s.tenantId);
 
   const [period, setPeriod] = useState("30d");
+  // Every day on the daily view (and in the sales export) is the store's
+  // business day: with a 3 AM cutoff a 1 AM sale is the night before's.
+  const { schedule } = useTradingDay();
   const [refreshing, setRefreshing] = useState(false);
   const [editing, setEditing] = useState<AnalyticsRow | null>(null);
   const [costInput, setCostInput] = useState("");
@@ -203,12 +207,13 @@ export default function ProductAnalyticsScreen() {
         preset: exportPreset,
         nowMs: Date.now(),
         fetchLimit: ORDER_FETCH_LIMIT,
+        schedule,
       });
       setExportOpen(false);
       if (!coverage.isComplete) {
         Alert.alert(
           "Export shared",
-          `Days before ${formatExportDay(coverage.effectiveStartMs)} exceed the fetch limit and are not in the file.`
+          `Days before ${formatExportDay(coverage.effectiveStartMs, undefined, schedule)} exceed the fetch limit and are not in the file.`
         );
       }
     } catch (e: unknown) {
@@ -322,19 +327,19 @@ export default function ProductAnalyticsScreen() {
     return map;
   }, [menuItems]);
 
-  const todayKey = useMemo(() => productDateKey(nowMs), [nowMs]);
+  const todayKey = useMemo(() => productDateKey(nowMs, undefined, schedule), [nowMs, schedule]);
 
   const availableDays = useMemo(
-    () => listAvailableDays(orderInputs).slice(0, DAY_PICKER_LIMIT),
-    [orderInputs]
+    () => listAvailableDays(orderInputs, undefined, schedule).slice(0, DAY_PICKER_LIMIT),
+    [orderInputs, schedule]
   );
 
   const dateWindow = useMemo(
     () =>
       selectedDay
-        ? resolveSingleDayWindow(selectedDay)
-        : resolveDateWindow(preset, nowMs),
-    [selectedDay, preset, nowMs]
+        ? resolveSingleDayWindow(selectedDay, undefined, schedule)
+        : resolveDateWindow(preset, nowMs, undefined, schedule),
+    [selectedDay, preset, nowMs, schedule]
   );
 
   // One walk over the line items serves both the window on screen and the
@@ -353,6 +358,7 @@ export default function ProductAnalyticsScreen() {
           sources,
           startMs: dateWindow.startMs,
           endMs: dateWindow.endMs,
+          schedule,
         },
         previousWindow(dateWindow.startMs, dateWindow.endMs)
       ),
@@ -366,6 +372,7 @@ export default function ProductAnalyticsScreen() {
       categoryByItemId,
       sources,
       dateWindow,
+      schedule,
     ]
   );
 

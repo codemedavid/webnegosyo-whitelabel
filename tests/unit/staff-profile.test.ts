@@ -192,6 +192,20 @@ describe('groupActivityByDay', () => {
     expect(days.map((day) => day.dayKey)).toEqual(['2026-09-19', '2026-09-18'])
   })
 
+  test("with a business-day cutoff, a night shift past midnight stays one day", () => {
+    const days = groupActivityByDay(
+      [
+        event({ id: 'late', occurredAt: '2026-09-18T15:30:00Z' }), // 18th, 11:30pm Manila
+        event({ id: 'next', occurredAt: '2026-09-18T17:30:00Z' }), // 19th, 1:30am Manila
+      ],
+      [shift({ openedAt: '2026-09-18T12:00:00Z', closedAt: '2026-09-18T18:30:00Z' })], // 8pm → 2:30am
+      [{ effectiveFrom: '2026-01-01', cutoffMinutes: 180 }],
+    )
+    expect(days.map((day) => day.dayKey)).toEqual(['2026-09-18'])
+    expect(days[0].events.map((entry) => entry.id)).toEqual(['next', 'late'])
+    expect(days[0].shifts).toHaveLength(1)
+  })
+
   test('each day carries its own counts, takings and shifts', () => {
     const days = groupActivityByDay(
       [

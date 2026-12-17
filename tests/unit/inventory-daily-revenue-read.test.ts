@@ -187,6 +187,16 @@ describe('getDailyRevenue — platform backend', () => {
     expect(argsFor(client, 'lt')).toEqual(['created_at', WINDOW_END])
   })
 
+  test("follows the store's business day when it has a cutoff, like the stock movements", async () => {
+    const client = fakeSupabase({ data: [], error: null })
+    const schedule = [{ effectiveFrom: '2026-01-01', cutoffMinutes: 180 }]
+
+    await getDailyRevenue({ id: 't1' }, DAY, { platformClient: async () => client as never }, null, schedule)
+
+    expect(argsFor(client, 'gte')).toEqual(['created_at', new Date(Date.parse(WINDOW_START) + 3 * 3600_000).toISOString()])
+    expect(argsFor(client, 'lt')).toEqual(['created_at', new Date(Date.parse(WINDOW_END) + 3 * 3600_000).toISOString()])
+  })
+
   test('excludes every reversed order, by the sales model\'s one list', () => {
     // A cancelled, refunded or voided order took no money, and its stock is
     // netted off by the void on the cost side — counting it as revenue would

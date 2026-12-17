@@ -1,4 +1,4 @@
-import { buildProductPerformance, buildStorePerformance } from "./aggregate";
+import { buildProductPerformance, buildStorePerformance, windowDayKeys } from "./aggregate";
 import type { CatalogProduct, SalesLine } from "./types";
 import type { ModifierGroup } from "../modifier-groups";
 
@@ -235,5 +235,48 @@ describe("buildStorePerformance", () => {
   it("keeps the window's day count for sparklines", () => {
     expect(store.dayKeys).toEqual(["2026-09-21", "2026-09-22", "2026-09-23"]);
     expect(store.dayKeys).toHaveLength(Math.round((WINDOW.endMs - WINDOW.startMs) / DAY_MS));
+  });
+});
+
+describe("daily series with a 3 AM business-day cutoff", () => {
+  const THREE_AM = [{ effectiveFrom: "2026-01-01", cutoffMinutes: 180 }];
+  const CUTOFF_MS = 3 * 60 * 60 * 1000;
+  // Business days Sep 21..23, each 03:00 to 03:00 Manila.
+  const BIZ_WINDOW = { startMs: manilaMidnight("2026-09-21") + CUTOFF_MS, endMs: manilaMidnight("2026-09-24") + CUTOFF_MS };
+
+  it("names the window's business days", () => {
+    expect(windowDayKeys(BIZ_WINDOW, THREE_AM)).toEqual(["2026-09-21", "2026-09-22", "2026-09-23"]);
+    // An empty schedule is the old calendar stepping, unchanged.
+    expect(windowDayKeys(WINDOW, [])).toEqual(windowDayKeys(WINDOW));
+  });
+
+  it("steps by business day across a cutoff change (a 27-hour day)", () => {
+    // Midnight until Sep 22, 3 AM from then on: Sep 21 runs 00:00 to Sep 22 03:00.
+    const change = [{ effectiveFrom: "2026-09-22", cutoffMinutes: 180 }];
+    const window = { startMs: manilaMidnight("2026-09-21"), endMs: manilaMidnight("2026-09-24") + CUTOFF_MS };
+    expect(windowDayKeys(window, change)).toEqual(["2026-09-21", "2026-09-22", "2026-09-23"]);
+  });
+
+  it("puts a 1:30 AM sale on the previous business day's point", () => {
+    const halfPastOne = manilaMidnight("2026-09-23") + 90 * 60 * 1000; // Sep 23 01:30 Manila
+    const lines: SalesLine[] = [sold("2026-09-22", { subtotal: 100 }), sold("2026-09-22", { createdAtMs: halfPastOne, subtotal: 50 })];
+
+    const scheduled = buildProductPerformance({
+      lines,
+      catalog: CATALOG,
+      menuItemId: "latte",
+      window: BIZ_WINDOW,
+      previous: null,
+      schedule: THREE_AM,
+    });
+    expect(scheduled.daily.map((d) => [d.dateKey, d.sales])).toEqual([
+      ["2026-09-21", 0],
+      ["2026-09-22", 150],
+      ["2026-09-23", 0],
+    ]);
+
+    const store = buildStorePerformance({ lines, catalog: CATALOG, window: BIZ_WINDOW, previous: null, schedule: THREE_AM });
+    expect(store.dayKeys).toEqual(["2026-09-21", "2026-09-22", "2026-09-23"]);
+    expect(store.products[0].daily).toEqual([0, 150, 0]);
   });
 });

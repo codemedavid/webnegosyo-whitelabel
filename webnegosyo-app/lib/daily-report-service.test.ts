@@ -120,6 +120,28 @@ describe("loadDailyReport", () => {
     expect(argsFor(db, "stock_movements", "lt")).toEqual(["created_at", "2026-07-29T16:00:00.000Z"]);
   });
 
+  test("asks for the store's business day when it has a cutoff", async () => {
+    // A 3 AM cutoff: 2026-07-29 runs from 03:00 that day to 03:00 the next, so
+    // a movement at 1:30 AM on the 30th (17:30Z on the 29th) is the 29th's.
+    const db = client();
+
+    await loadDailyReport("t1", "2026-07-29", db as never, null, [
+      { effectiveFrom: "2026-01-01", cutoffMinutes: 180 },
+    ]);
+
+    expect(argsFor(db, "stock_movements", "gte")).toEqual(["created_at", "2026-07-28T19:00:00.000Z"]);
+    expect(argsFor(db, "stock_movements", "lt")).toEqual(["created_at", "2026-07-29T19:00:00.000Z"]);
+    // The counts are already stamped with the business day by the server.
+    expect(
+      db.calls.some(
+        (call) =>
+          call.table === "inventory_counts" &&
+          call.method === "eq" &&
+          JSON.stringify(call.args) === JSON.stringify(["business_day", "2026-07-29"]),
+      ),
+    ).toBe(true);
+  });
+
   test("scopes every read to the tenant", async () => {
     const db = client();
 

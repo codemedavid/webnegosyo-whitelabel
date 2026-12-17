@@ -19,6 +19,7 @@ import { canOpenTeam, createStaff, listStaff, type StaffMember } from "../../lib
 import { isTabAllowed } from "../../lib/staff-permissions";
 import { listOrderActivity, loadLastSeenAt } from "../../lib/staff-activity/activity-service";
 import { staffPeriodWindow } from "../../lib/staff-activity/period";
+import { useTradingDay } from "../../lib/business-day/use-trading-day";
 import type { OrderActivityEvent } from "../../lib/staff-activity/activity";
 import {
   buildStaffDirectory,
@@ -103,10 +104,12 @@ export default function TeamScreen() {
   // never leave one period's figures under another period's chip.
   const activityRequest = useRef(0);
 
+  // "Today" is the store's business day (it turns over at the cutoff).
+  const { schedule } = useTradingDay();
   const window = useMemo(
-    () => staffPeriodWindow(days, Date.now()),
+    () => staffPeriodWindow(days, Date.now(), schedule),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshTick re-reads the clock
-    [days, refreshTick],
+    [days, refreshTick, schedule],
   );
 
   /** The roster — read once, and again after a save or a pull. */

@@ -145,11 +145,21 @@ describe("daily report screen", () => {
     expect(screen).toMatch(/getDashboardStatsByPeriod/);
   });
 
-  it("asks for the takings over the SAME Manila window as the ledger", () => {
+  it("asks for the takings over the SAME business-day window as the ledger", () => {
     // A revenue window that disagreed with the stock window by even an hour
     // would put late-night sales against the previous day's stock. Both come
-    // from resolveBusinessDayWindow so they cannot drift apart.
-    expect(screen).toMatch(/resolveBusinessDayWindow/);
+    // from tradingDayWindow over the store's schedule so they cannot drift
+    // apart (the service test pins the ledger side).
+    expect(screen).toMatch(/tradingDayWindow\(dayKey, schedule\)/);
+    expect(screen).toMatch(/loadDailyReport\([^)]*schedule\)/);
+    expect(screen).not.toMatch(/resolveBusinessDayWindow/);
+  });
+
+  it("names today from the store's business day, not the Manila calendar", () => {
+    // With a 3 AM cutoff, a merchant opening the report at 1 AM is still in
+    // yesterday's business day.
+    expect(screen).toMatch(/useTradingDay/);
+    expect(screen).toMatch(/resolveReportDay\([^;]*todayKey\)/);
   });
 
   it("decides whether it may state a food cost rather than dividing inline", () => {

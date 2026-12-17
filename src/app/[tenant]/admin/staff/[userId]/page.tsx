@@ -17,6 +17,8 @@ import { formatPeso } from '@/lib/outlets/branch-format'
 import { activityWindow, parseActivityPeriod } from '@/lib/staff-activity/activity-period'
 import { loadOrderStatusEvents, loadStaffShifts } from '@/lib/staff-activity/staff-activity-service'
 import { buildStaffDirectory, groupActivityByDay } from '@/lib/staff-activity/staff-profile'
+import { readCutoffScheduleForDisplay } from '@/lib/business-day/read-schedule'
+import { tradingDayOf } from '@/lib/business-day/trading-day'
 import { formatShiftLength } from '@/lib/staff-activity/shift-summary'
 import type { StaffRecord } from '@/lib/staff-service'
 
@@ -64,7 +66,7 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
   const sinceIso = new Date(window.startMs).toISOString()
 
   const supabase = await createClient()
-  const [staffResult, outletRows, activity, shifts] = await Promise.all([
+  const [staffResult, outletRows, activity, shifts, scheduleRead] = await Promise.all([
     listStaffAction(tenant.id),
     supabase
       .from('outlets')
@@ -84,6 +86,8 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
       console.error('[staff] shifts unavailable', error)
       return [] as Awaited<ReturnType<typeof loadStaffShifts>>
     }),
+    // Days are the store's business days, so a shift past midnight stays one day.
+    readCutoffScheduleForDisplay(supabase, tenant.id),
   ])
 
   const roster: StaffRecord[] = staffResult.success ? staffResult.data : []
@@ -117,7 +121,8 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
   // Neither an account nor a trace of one: this id is not a person here.
   if (!entry) notFound()
 
-  const days = groupActivityByDay(activity?.events ?? [], visibleShifts)
+  const days = groupActivityByDay(activity?.events ?? [], visibleShifts, scheduleRead.schedule)
+  const todayKey = tradingDayOf(nowIso, scheduleRead.schedule)
   const basePath = `/${tenantSlug}/admin/staff`
   const { activity: summary, shifts: shiftTotals } = entry
 
@@ -210,6 +215,7 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
               days={days}
               nowIso={nowIso}
               nowMs={nowMs}
+              todayKey={todayKey}
               isTruncated={activity?.isTruncated ?? false}
             />
           </CardContent>

@@ -118,3 +118,37 @@ describe("formatDayLabel", () => {
     expect(formatDayLabel("not-a-date", "2026-07-28")).toBe("not-a-date");
   });
 });
+
+describe("business-day schedule (3 AM cutoff)", () => {
+  const THREE_AM = [{ effectiveFrom: "2026-01-01", cutoffMinutes: 180 }];
+  // 2026-07-29 01:30 Manila: still business day 2026-07-28.
+  const HALF_PAST_ONE = Date.UTC(2026, 6, 28, 17, 30, 0);
+  // 2026-07-28 03:00 Manila.
+  const JUL_28_CUTOFF = Date.UTC(2026, 6, 27, 19, 0, 0);
+
+  it("resolveDateWindow: Today at 1:30 AM is the previous business day, cutoff to cutoff", () => {
+    expect(resolveDateWindow("today", HALF_PAST_ONE, undefined, THREE_AM)).toEqual({
+      startMs: JUL_28_CUTOFF,
+      endMs: JUL_28_CUTOFF + DAY_MS,
+    });
+    expect(resolveDateWindow("7d", HALF_PAST_ONE, undefined, THREE_AM)).toEqual({
+      startMs: JUL_28_CUTOFF - 6 * DAY_MS,
+      endMs: JUL_28_CUTOFF + DAY_MS,
+    });
+    // No schedule: the calendar day the instant is on, as before.
+    expect(resolveDateWindow("today", HALF_PAST_ONE).startMs).toBe(Date.UTC(2026, 6, 28, 16, 0, 0));
+  });
+
+  it("resolveSingleDayWindow runs cutoff to cutoff", () => {
+    expect(resolveSingleDayWindow("2026-07-28", undefined, THREE_AM)).toEqual({
+      startMs: JUL_28_CUTOFF,
+      endMs: JUL_28_CUTOFF + DAY_MS,
+    });
+  });
+
+  it("listAvailableDays names a 1:30 AM order's business day", () => {
+    const orders = [{ id: "a", createdAtMs: HALF_PAST_ONE, status: "delivered" }];
+    expect(listAvailableDays(orders, undefined, THREE_AM)).toEqual(["2026-07-28"]);
+    expect(listAvailableDays(orders)).toEqual(["2026-07-29"]);
+  });
+});

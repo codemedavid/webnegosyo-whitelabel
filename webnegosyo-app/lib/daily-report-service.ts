@@ -1,5 +1,5 @@
 /**
- * Reading one Manila day of the ledger for the merchant app.
+ * Reading one business day of the ledger for the merchant app.
  *
  * Inventory lives in the PLATFORM Supabase for every tenant regardless of where
  * their orders live — the same reasoning as lib/inventory-service.ts — so this
@@ -24,7 +24,7 @@ import {
   type DailyReportIngredient,
   type DailyReportMovement,
 } from "./daily-report/daily-report";
-import { resolveBusinessDayWindow } from "./daily-report/business-day";
+import { MIDNIGHT_SCHEDULE, tradingDayWindow, type CutoffSchedule } from "./business-day/trading-day";
 import type { CountSessionProgress } from "./daily-report/count-session";
 import { judgeDaysCounts, type DayCountRow } from "./daily-report/day-counts";
 
@@ -37,7 +37,7 @@ const MOVEMENT_COLUMNS =
 const ITEM_COLUMNS = "id, name, stock_unit_id";
 
 export interface DailyReportForDay extends DailyInventoryReport {
-  /** The Manila day this covers, `YYYY-MM-DD`. */
+  /** The business day this covers, `YYYY-MM-DD`. */
   dayKey: string;
   /**
    * How far the day's stock count got, or `null` when nobody opened one.
@@ -102,21 +102,24 @@ type Db = Pick<typeof supabase, "from">;
 /**
  * The day's report, or `null` when it could not be built.
  *
- * The window is half-open (`>= start`, `< end`) so consecutive days tile the
+ * The window is the store's BUSINESS day (`schedule`; empty = Manila midnight
+ * to midnight), half-open (`>= start`, `< end`) so consecutive days tile the
  * timeline and no movement is counted twice — the same boundary the web report
- * and the daily order numbers use.
+ * uses. `inventory_counts.business_day` is stamped by the server on the same
+ * business day, so the counts read below describe the same day as the ledger.
  */
 export async function loadDailyReport(
   tenantId: string,
   dayKey: string,
   db: Db = supabase,
   outletId?: string | null,
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE,
 ): Promise<DailyReportForDay | null> {
   // The auth store starts empty — a cold mount must not query for every tenant.
   if (!tenantId) return null;
 
   try {
-    const { startIso, endIso } = resolveBusinessDayWindow(dayKey);
+    const { startIso, endIso } = tradingDayWindow(dayKey, schedule);
 
     /**
      * Narrowed to one branch, or left whole.

@@ -553,3 +553,39 @@ describe("buildProductAnalyticsComparison", () => {
     expect(result.previous).toEqual({ days: [], totals: [] });
   });
 });
+
+describe("business-day schedule (3 AM cutoff)", () => {
+  const THREE_AM = [{ effectiveFrom: "2026-01-01", cutoffMinutes: 180 }];
+
+  it("productDateKey files 1:30 AM under the previous business day", () => {
+    expect(productDateKey(JUL_28_LATE_UTC, DEFAULT_TZ_OFFSET_MS, THREE_AM)).toBe("2026-07-28");
+    expect(productDateKey(JUL_28_LATE_UTC)).toBe("2026-07-29");
+  });
+
+  it("buildProductAnalytics groups a 1:30 AM sale with the evening before", () => {
+    const orders = [order({ id: "a" }), order({ id: "b", createdAtMs: JUL_28_LATE_UTC })];
+    const items = [item({ orderId: "a", menuItemId: "m1" }), item({ orderId: "b", menuItemId: "m1" })];
+
+    const scheduled = buildProductAnalytics(orders, items, { metric: "units", schedule: THREE_AM });
+    expect(scheduled.days.map((d) => [d.date, d.totalUnits])).toEqual([["2026-07-28", 2]]);
+
+    const calendar = buildProductAnalytics(orders, items, { metric: "units" });
+    expect(calendar.days.map((d) => [d.date, d.totalUnits])).toEqual([
+      ["2026-07-29", 1],
+      ["2026-07-28", 1],
+    ]);
+  });
+
+  it("buildProductAnalyticsComparison uses the same business days", () => {
+    const orders = [order({ id: "a" }), order({ id: "b", createdAtMs: JUL_28_LATE_UTC })];
+    const items = [item({ orderId: "a", menuItemId: "m1" }), item({ orderId: "b", menuItemId: "m1" })];
+    const start = Date.UTC(2026, 6, 27, 19, 0, 0); // 2026-07-28 03:00 Manila
+    const result = buildProductAnalyticsComparison(orders, items, {
+      metric: "units",
+      startMs: start,
+      endMs: start + DAY_MS,
+      schedule: THREE_AM,
+    });
+    expect(result.current.days.map((d) => [d.date, d.totalUnits])).toEqual([["2026-07-28", 2]]);
+  });
+});

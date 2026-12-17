@@ -131,6 +131,17 @@ describe('resolveReportDay', () => {
     })
   })
 
+  test("takes the store's business day as today when it has a cutoff", () => {
+    // 1:30 AM Manila on the 31st, in a store whose day starts at 3 AM: still the 30th's night.
+    const lateNight = '2026-07-30T17:30:00.000Z'
+    expect(resolveReportDay(undefined, lateNight, '2026-07-30')).toEqual({
+      dayKey: '2026-07-29',
+      latestDayKey: '2026-07-30',
+    })
+    // The 31st is in the future for that store, so it is clamped to the 30th.
+    expect(resolveReportDay('2026-07-31', lateNight, '2026-07-30').dayKey).toBe('2026-07-30')
+  })
+
   test('honours an explicit day', () => {
     expect(resolveReportDay('2026-07-04', NOW).dayKey).toBe('2026-07-04')
   })

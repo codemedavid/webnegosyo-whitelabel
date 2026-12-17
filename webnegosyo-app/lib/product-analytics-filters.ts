@@ -4,8 +4,17 @@
 // so the screen stays presentational and every window boundary is unit-tested.
 // Windows are half-open [startMs, endMs) and always land on the merchant's
 // LOCAL day boundary — bucketing on UTC would shift a PH merchant's day by 8h
-// and drop the first hours of trading onto the previous date.
+// and drop the first hours of trading onto the previous date. With a
+// business-day `schedule` the boundary is the store's cutoff (day D runs from
+// D + cutoff to D+1 + cutoff); without one it is local midnight, as before.
 
+import {
+  MIDNIGHT_SCHEDULE,
+  tradingDayOf,
+  tradingDayWindow,
+  type CutoffSchedule,
+} from "./business-day/trading-day";
+import { nextBusinessDayKey } from "./daily-report/business-day";
 import {
   DEFAULT_TZ_OFFSET_MS,
   productDateKey,
@@ -71,28 +80,51 @@ function localDayStartMs(atMs: number, offsetMs: number): number {
   return Math.floor((atMs + offsetMs) / DAY_MS) * DAY_MS - offsetMs;
 }
 
+/** Day key `days` days from `dayKey` (negative = back). */
+function shiftDayKey(dayKey: string, days: number): string {
+  return new Date(Date.parse(`${dayKey}T00:00:00.000Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+function businessDayStartMs(dayKey: string, schedule: CutoffSchedule): number {
+  return Date.parse(tradingDayWindow(dayKey, schedule).startIso);
+}
+
 /**
  * The half-open window a preset covers, ending at the end of the local today so
- * sales rung up an hour ago are included.
+ * sales rung up an hour ago are included. With a `schedule`, "today" is the
+ * current business day and every bound is a cutoff.
  */
 export function resolveDateWindow(
   preset: DateRangePreset,
   nowMs: number,
-  offsetMs: number = DEFAULT_TZ_OFFSET_MS
+  offsetMs: number = DEFAULT_TZ_OFFSET_MS,
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE
 ): DateWindow {
-  const todayStart = localDayStartMs(nowMs, offsetMs);
   const days = PRESET_DAYS[preset] ?? 1;
+  if (schedule.length > 0) {
+    const todayKey = tradingDayOf(new Date(nowMs).toISOString(), schedule);
+    return {
+      startMs: businessDayStartMs(shiftDayKey(todayKey, -(days - 1)), schedule),
+      endMs: businessDayStartMs(nextBusinessDayKey(todayKey), schedule),
+    };
+  }
+  const todayStart = localDayStartMs(nowMs, offsetMs);
   return {
     startMs: todayStart - (days - 1) * DAY_MS,
     endMs: todayStart + DAY_MS,
   };
 }
 
-/** The half-open window covering one picked local day ("YYYY-MM-DD"). */
+/** The half-open window covering one picked day ("YYYY-MM-DD"). */
 export function resolveSingleDayWindow(
   dateKey: string,
-  offsetMs: number = DEFAULT_TZ_OFFSET_MS
+  offsetMs: number = DEFAULT_TZ_OFFSET_MS,
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE
 ): DateWindow {
+  if (schedule.length > 0) {
+    const { startIso, endIso } = tradingDayWindow(dateKey, schedule);
+    return { startMs: Date.parse(startIso), endMs: Date.parse(endIso) };
+  }
   const startMs = Date.parse(`${dateKey}T00:00:00.000Z`) - offsetMs;
   return { startMs, endMs: startMs + DAY_MS };
 }
@@ -109,12 +141,13 @@ interface DatedOrder {
  */
 export function listAvailableDays(
   orders: readonly DatedOrder[],
-  offsetMs: number = DEFAULT_TZ_OFFSET_MS
+  offsetMs: number = DEFAULT_TZ_OFFSET_MS,
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE
 ): string[] {
   const days = new Set<string>();
   for (const order of orders) {
     if (order.status === "cancelled") continue;
-    days.add(productDateKey(order.createdAtMs, offsetMs));
+    days.add(productDateKey(order.createdAtMs, offsetMs, schedule));
   }
   return [...days].sort((a, b) => b.localeCompare(a));
 }

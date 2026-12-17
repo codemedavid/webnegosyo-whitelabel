@@ -43,11 +43,13 @@ export interface StaffDayHistoryProps {
   days: readonly DayActivity[]
   nowIso: string
   nowMs: number
+  /** Today's business day (the key the days were grouped by); Manila calendar day when absent. */
+  todayKey?: string
   /** True when the window's rows hit the page ceiling upstream. */
   isTruncated?: boolean
 }
 
-export function StaffDayHistory({ days, nowIso, nowMs, isTruncated = false }: StaffDayHistoryProps) {
+export function StaffDayHistory({ days, nowIso, nowMs, todayKey, isTruncated = false }: StaffDayHistoryProps) {
   if (days.length === 0) {
     return (
       <p className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
@@ -68,7 +70,7 @@ export function StaffDayHistory({ days, nowIso, nowMs, isTruncated = false }: St
       {days.map((day) => (
         <section key={day.dayKey} data-testid={`staff-day-${day.dayKey}`} className="rounded-xl border">
           <header className="flex flex-wrap items-baseline justify-between gap-2 border-b bg-muted/30 px-4 py-3">
-            <h3 className="text-sm font-semibold">{formatDayLabel(day.dayKey, nowIso)}</h3>
+            <h3 className="text-sm font-semibold">{formatDayLabel(day.dayKey, nowIso, todayKey)}</h3>
             <p className="text-xs text-muted-foreground">{daySummary(day)}</p>
           </header>
 

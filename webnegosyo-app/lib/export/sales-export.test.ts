@@ -83,3 +83,28 @@ describe("buildDailySalesCsv", () => {
     expect(lines[lines.length - 1]).toBe("TOTAL,2,4,350,175");
   });
 });
+
+describe("buildDailySalesRows with a 3 AM business-day cutoff", () => {
+  const THREE_AM = [{ effectiveFrom: "2026-01-01", cutoffMinutes: 180 }];
+  // Business days Aug 16..18, each 03:00 to 03:00 Manila.
+  const CUTOFF_START = WINDOW_START + 3 * 60 * 60 * 1000;
+  const SCHEDULED_WINDOW = { startMs: CUTOFF_START, endMs: CUTOFF_START + 3 * DAY_MS };
+
+  it("puts a 1:30 AM sale on the previous business day", () => {
+    const halfPastOne = WINDOW_START + DAY_MS + 90 * 60 * 1000; // Aug 17 01:30 Manila
+    const rows = buildDailySalesRows([sale({ _creationTime: halfPastOne })], SCHEDULED_WINDOW, undefined, THREE_AM);
+    expect(rows.map((r) => [r.date, r.orders])).toEqual([
+      ["2026-08-16", 1],
+      ["2026-08-17", 0],
+      ["2026-08-18", 0],
+    ]);
+    // Without a schedule the same sale is the 17th's (calendar window).
+    expect(
+      buildDailySalesRows([sale({ _creationTime: halfPastOne })], WINDOW).map((r) => [r.date, r.orders])
+    ).toEqual([
+      ["2026-08-16", 0],
+      ["2026-08-17", 1],
+      ["2026-08-18", 0],
+    ]);
+  });
+});

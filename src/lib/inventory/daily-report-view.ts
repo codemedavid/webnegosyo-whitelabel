@@ -11,6 +11,7 @@
  * names below are done by hand for exactly that reason.
  */
 
+import { describeCutoff, isValidCutoffMinutes } from '@/lib/business-day/trading-day'
 import type { DailyInventoryReport } from '@/lib/inventory/daily-report'
 // Single line on purpose: the app's parity guard strips whole `import` lines,
 // so a wrapped import would read as drift between two identical files.
@@ -120,6 +121,16 @@ export function formatBusinessDayLabel(dayKey: string): string {
   const day = String(date.getUTCDate()).padStart(2, '0')
 
   return `${WEEKDAYS[date.getUTCDay()]}, ${day} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`
+}
+
+/**
+ * The line under the day's name when the store's business day does not start
+ * at midnight, so a 1 AM sale filed under "Friday" is not a surprise. `null`
+ * for a midnight day (nothing to explain) or an unknown cutoff.
+ */
+export function describeDayStart(cutoffMinutes: number | undefined): string | null {
+  if (!cutoffMinutes || !isValidCutoffMinutes(cutoffMinutes)) return null
+  return `Your business day starts at ${describeCutoff(cutoffMinutes).label}, so anything after midnight counts on the day before.`
 }
 
 /**

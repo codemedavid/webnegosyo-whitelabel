@@ -8,9 +8,11 @@ import {
   resolveReportDay,
   previousBusinessDayKey,
   nextBusinessDayKey,
-  resolveBusinessDayWindow,
 } from "../../lib/daily-report/business-day";
+import { cutoffMinutesFor, tradingDayWindow } from "../../lib/business-day/trading-day";
+import { useTradingDay } from "../../lib/business-day/use-trading-day";
 import {
+  describeDayStart,
   formatPeso,
   formatBusinessDayLabel,
   formatFoodCostPercent,
@@ -118,11 +120,31 @@ export default function DailyReportScreen() {
   const canSeeCosts = hasPermission({ role, isOwner, permissions }, "costs");
   const canSeeSales = hasPermission({ role, isOwner, permissions }, "reports");
 
-  // Resolved once per mount rather than per render: the default day is derived
-  // from the clock, and a day that changed underneath the merchant mid-session
-  // would silently swap the report they were reading.
-  const [selection] = useState(() => resolveReportDay(undefined, new Date().toISOString()));
-  const [dayKey, setDayKey] = useState(selection.dayKey);
+  // Days are the store's BUSINESS days (`useTradingDay`): with a 3 AM cutoff a
+  // 1 AM sale is the night before's, and "today" turns over at 3 AM.
+  const {
+    todayKey,
+    anchorMs,
+    schedule,
+    isFallback: isScheduleFallback,
+    isLoading: isScheduleLoading,
+  } = useTradingDay();
+  // `latestDayKey` follows today's business day, so the next-day button opens
+  // up once the day turns over.
+  const selection = useMemo(
+    () => resolveReportDay(undefined, new Date(anchorMs).toISOString(), todayKey),
+    [anchorMs, todayKey],
+  );
+  // The day on screen is pinned once the schedule is known, rather than
+  // following the clock: a day that changed underneath the merchant
+  // mid-session would silently swap the report they were reading. Until then
+  // it is the default, and nothing is read (see `load`).
+  const [pickedDayKey, setDayKey] = useState<string | null>(null);
+  const dayKey = pickedDayKey ?? selection.dayKey;
+  useEffect(() => {
+    if (!isScheduleLoading && pickedDayKey === null) setDayKey(selection.dayKey);
+  }, [isScheduleLoading, pickedDayKey, selection.dayKey]);
+  const scheduleKey = JSON.stringify(schedule);
 
   const scope = useBranchScope();
   const orderBackend = useAuthStore((s) => s.orderBackend);
@@ -150,7 +172,7 @@ export default function DailyReportScreen() {
   /** The branch this account's report covers, or null for the whole store. */
   const reportOutletId = scope.kind === "branch" ? scope.outletId : null;
 
-  const reportKey = JSON.stringify([tenantId, dayKey, reportOutletId]);
+  const reportKey = JSON.stringify([tenantId, dayKey, reportOutletId, scheduleKey]);
   const requestVersion = useRef(0);
   const [loadedReport, setLoadedReport] = useState<{ key: string; data: DailyReportForDay | null } | null>(null);
   const report = loadedReport?.key === reportKey ? loadedReport.data : null;
@@ -162,11 +184,14 @@ export default function DailyReportScreen() {
   const load = useCallback(async () => {
     if (!tenantId) return;
     if (!canSeeCosts) return;
+    // Reading before the cutoff is known would draw a midnight day and then
+    // swap it; the screen keeps its loading state until then.
+    if (isScheduleLoading) return;
 
     const version = ++requestVersion.current;
     setFailed(false);
     const [loaded, covered] = await Promise.all([
-      loadDailyReport(tenantId, dayKey, undefined, reportOutletId),
+      loadDailyReport(tenantId, dayKey, undefined, reportOutletId, schedule),
       countDishesWithRecipe(tenantId),
     ]);
 
@@ -179,7 +204,7 @@ export default function DailyReportScreen() {
     setDishesWithRecipe(covered);
     setIsLoading(false);
     setRefreshing(false);
-  }, [tenantId, dayKey, reportOutletId, reportKey, canSeeCosts]);
+  }, [tenantId, dayKey, reportOutletId, reportKey, canSeeCosts, isScheduleLoading, schedule]);
 
   useEffect(() => {
     setIsLoading(true);
@@ -202,16 +227,22 @@ export default function DailyReportScreen() {
     });
   }, [report, dishesWithRecipe]);
 
-  // The SAME window the ledger was read over. Derived from the one resolver so
-  // the takings and the stock can never describe slightly different days — an
-  // hour of drift would put late-night sales against the wrong day's stock.
+  // The SAME business-day window the ledger was read over. Derived from the
+  // one resolver so the takings and the stock can never describe slightly
+  // different days — an hour of drift would put late-night sales against the
+  // wrong day's stock.
   const revenueWindow = useMemo(() => {
-    const { startIso, endIso } = resolveBusinessDayWindow(dayKey);
+    const { startIso, endIso } = tradingDayWindow(dayKey, schedule);
     // `endDate` is INCLUSIVE on both backends (`<=`), so the next day's first
-    // instant is excluded here — an order stamped exactly at midnight belongs
+    // instant is excluded here — an order stamped exactly at the cutoff belongs
     // to the day it opens, not to both.
     return { startDate: Date.parse(startIso), endDate: Date.parse(endIso) - 1 };
-  }, [dayKey]);
+  }, [dayKey, schedule]);
+
+  /** Under the day heading: when this day starts, or that we could not tell. */
+  const dayStartNote = isScheduleFallback
+    ? "Showing midnight to midnight; couldn't load your business day setting."
+    : describeDayStart(cutoffMinutesFor(schedule, dayKey));
 
 
   // Whether to ask for the takings at all. Without Sales reports the database
@@ -265,7 +296,9 @@ export default function DailyReportScreen() {
 
   const body = () => {
     if (!canSeeCosts) return <EmptyState message={COSTS_NEEDED_MESSAGE} />;
-    if (isLoading || loadedReport?.key !== reportKey) return <LoadingState message="Reconciling the day..." />;
+    if (isLoading || isScheduleLoading || loadedReport?.key !== reportKey) {
+      return <LoadingState message="Reconciling the day..." />;
+    }
     if (failed || !report) {
       return (
         <ErrorState
@@ -372,6 +405,8 @@ export default function DailyReportScreen() {
           </TouchableOpacity>
         </View>
 
+        {dayStartNote ? <Text style={styles.dayStartNote}>{dayStartNote}</Text> : null}
+
         {body()}
       </ScrollView>
     </View>
@@ -402,6 +437,11 @@ const styles = StyleSheet.create({
     ...shadow.sm,
   },
   dayButtonDisabled: { opacity: 0.35 },
+  dayStartNote: {
+    ...typography.caption,
+    color: colors.textSecondary,
+    textAlign: "center",
+  },
   dayButtonText: { fontSize: 22, fontWeight: "700", color: colors.textPrimary },
   dayLabel: {
     flex: 1,

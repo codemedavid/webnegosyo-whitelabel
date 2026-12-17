@@ -6,6 +6,7 @@ import { previousBusinessDayKey } from '@/lib/inventory/business-day'
 import {
   describeReportCaveats,
   describeRevenueCaveat,
+  describeDayStart,
   formatBusinessDayLabel,
   formatFoodCostPercent,
   formatPeso,
@@ -188,6 +189,7 @@ export function DailyReportPanel({
     ...describeReportCaveats(report, report.countSession),
   ]
   const nextDay = nextBusinessDayKey(report.dayKey)
+  const dayStartNote = describeDayStart(report.cutoffMinutes)
   const hasNextDay = nextDay <= latestDayKey
 
   return (
@@ -198,6 +200,7 @@ export function DailyReportPanel({
           <p className="text-sm text-muted-foreground">
             What the day&apos;s trade took off the shelf, and what it cost.
           </p>
+          {dayStartNote && <p className="text-xs text-muted-foreground">{dayStartNote}</p>}
         </div>
 
         <div className="flex items-center gap-2 max-sm:w-full">

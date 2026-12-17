@@ -83,8 +83,9 @@ export function ProductsPerformanceView({ header, onOpenProduct }: ProductsPerfo
         catalog,
         window: period.window,
         previous: canCompare ? period.previous : null,
+        schedule,
       }),
-    [sales.lines, catalog, period, canCompare]
+    [sales.lines, catalog, period, canCompare, schedule]
   );
 
   const { refetch } = sales;

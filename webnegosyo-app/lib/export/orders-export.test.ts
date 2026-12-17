@@ -201,3 +201,27 @@ describe("resolveExportCoverage", () => {
     expect(coverage).toEqual({ isComplete: true, effectiveStartMs: WINDOW.startMs });
   });
 });
+
+describe("buildOrdersCsv with a 3 AM business-day cutoff", () => {
+  const THREE_AM = [{ effectiveFrom: "2026-01-01", cutoffMinutes: 180 }];
+  // Aug 14 01:30 Manila: wall clock Aug 14, business day Aug 13.
+  const halfPastOne = WINDOW_START + 2 * DAY_MS + 90 * 60 * 1000;
+
+  it("adds a Business Day column naming the previous day, keeping the wall-clock Date and Time", () => {
+    const [header, row] = buildOrdersCsv([order({ _creationTime: halfPastOne })], new Map(), undefined, THREE_AM)
+      .replace(/^﻿/, "")
+      .split("\r\n");
+    const headers = header.split(",");
+    const cells = row.split(",");
+    expect(headers[headers.length - 1]).toBe("Business Day");
+    expect(cells[headers.indexOf("Date")]).toBe("2026-08-14");
+    expect(cells[headers.indexOf("Time")]).toBe("01:30");
+    expect(cells[headers.length - 1]).toBe("2026-08-13");
+  });
+
+  it("keeps exactly the old columns with no schedule", () => {
+    const csv = buildOrdersCsv([order({ _creationTime: halfPastOne })], new Map());
+    expect(csv).not.toMatch(/Business Day/);
+    expect(buildOrdersCsv([order({ _creationTime: halfPastOne })], new Map(), undefined, [])).toBe(csv);
+  });
+});

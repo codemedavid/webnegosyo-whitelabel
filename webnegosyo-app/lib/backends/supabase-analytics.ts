@@ -551,7 +551,7 @@ export async function runPlatformAnalyticsQuery(
         fetchEvents(ctx, UPSELL_EVENT_TYPES, window),
         fetchItems(ctx, window),
       ]);
-      return computeUpsellTrends(events, items);
+      return computeUpsellTrends(events, items, cachedCutoffSchedule(ctx.tenantId));
     }
     case "analytics:getSalesAnalytics": {
       const window = rollingWindow(params, 7);
@@ -562,9 +562,15 @@ export async function runPlatformAnalyticsQuery(
       return computeSalesAnalytics(current, previous);
     }
     case "analytics:getPaymentMethodAnalytics":
-      return computePaymentMethodAnalytics(await fetchOrdersWithPayments(ctx, rollingWindow(params, 7)));
+      return computePaymentMethodAnalytics(
+        await fetchOrdersWithPayments(ctx, rollingWindow(params, 7)),
+        cachedCutoffSchedule(ctx.tenantId)
+      );
     case "analytics:getOrderHeatmap":
-      return computeOrderHeatmap(await fetchOrders(ctx, rollingWindow(params, 30)));
+      return computeOrderHeatmap(
+        await fetchOrders(ctx, rollingWindow(params, 30)),
+        cachedCutoffSchedule(ctx.tenantId)
+      );
     case "analytics:getCustomerInsights":
       return computeCustomerInsights(await fetchOrders(ctx, rollingWindow(params, 30)));
     case "analytics:getItemSales":

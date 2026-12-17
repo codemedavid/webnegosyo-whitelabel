@@ -4,14 +4,17 @@
  *
  * Pure so the screen, the sheet and the chips under the header cannot
  * disagree about what is on, and so a deep link (staff profile, ingredient
- * page) is just an initial state. Periods are Asia/Manila days: the store's
- * day is the unit an owner thinks in, wherever the phone is.
+ * page) is just an initial state. Periods are the store's BUSINESS days
+ * (its cutoff schedule; Asia/Manila midnight without one): the store's day is
+ * the unit an owner thinks in, wherever the phone is, and with a 3 AM cutoff a
+ * 1:30 AM refund belongs to the night before.
  */
 
 import { actorFirstName } from "./describe";
 import type { ActivityQuery } from "./activity-repo";
 import { manilaDayKey } from "./format";
 import { CATEGORY_LABELS, type ActivityCategory, type ActivitySubjectType } from "./taxonomy";
+import { MIDNIGHT_SCHEDULE, tradingDayOf, tradingDayWindow, type CutoffSchedule } from "../business-day/trading-day";
 
 const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -94,34 +97,51 @@ export type ActivityFilterAction =
   | { type: "replace"; filters: ActivityFilters }
   | { type: "reset" };
 
-function manilaMidnight(nowIso: string, daysAgo: number): string {
-  const today = manilaDayKey(nowIso);
-  const midnightUtc = Date.parse(`${today}T00:00:00.000Z`) - MANILA_OFFSET_MS;
-  return new Date(midnightUtc - daysAgo * DAY_MS).toISOString();
+/** Where the business day `daysAgo` days before today's starts (Manila midnight with no schedule). */
+export function dayStart(nowIso: string, daysAgo: number, schedule: CutoffSchedule): string {
+  if (schedule.length === 0) {
+    const today = manilaDayKey(nowIso);
+    const midnightUtc = Date.parse(`${today}T00:00:00.000Z`) - MANILA_OFFSET_MS;
+    return new Date(midnightUtc - daysAgo * DAY_MS).toISOString();
+  }
+  const today = tradingDayOf(nowIso, schedule);
+  const dayKey = new Date(Date.parse(`${today}T00:00:00.000Z`) - daysAgo * DAY_MS).toISOString().slice(0, 10);
+  return tradingDayWindow(dayKey, schedule).startIso;
 }
 
-function monthStart(nowIso: string): string {
-  const firstOfMonth = `${manilaDayKey(nowIso).slice(0, 8)}01`;
-  return new Date(Date.parse(`${firstOfMonth}T00:00:00.000Z`) - MANILA_OFFSET_MS).toISOString();
+/** Where the business day on the 1st of today's business month starts. */
+function monthStart(nowIso: string, schedule: CutoffSchedule): string {
+  if (schedule.length === 0) {
+    const firstOfMonth = `${manilaDayKey(nowIso).slice(0, 8)}01`;
+    return new Date(Date.parse(`${firstOfMonth}T00:00:00.000Z`) - MANILA_OFFSET_MS).toISOString();
+  }
+  const firstOfMonth = `${tradingDayOf(nowIso, schedule).slice(0, 8)}01`;
+  return tradingDayWindow(firstOfMonth, schedule).startIso;
 }
 
-/** The [since, until) a period covers; `until: null` means "up to now". */
+/**
+ * The [since, until) a period covers; `until: null` means "up to now". Days
+ * are the store's business days under `schedule` (empty = Manila midnight).
+ */
 export function periodWindow(
   period: ActivityPeriod,
   customRange: ActivityRange | null,
   nowIso: string,
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE,
 ): { since: string; until: string | null } {
   switch (period) {
     case "today":
-      return { since: manilaMidnight(nowIso, 0), until: null };
+      return { since: dayStart(nowIso, 0, schedule), until: null };
     case "yesterday":
-      return { since: manilaMidnight(nowIso, 1), until: manilaMidnight(nowIso, 0) };
+      return { since: dayStart(nowIso, 1, schedule), until: dayStart(nowIso, 0, schedule) };
     case "month":
-      return { since: monthStart(nowIso), until: null };
+      return { since: monthStart(nowIso, schedule), until: null };
     case "custom":
-      return customRange ? { since: customRange.since, until: customRange.until } : periodWindow("last7", null, nowIso);
+      return customRange
+        ? { since: customRange.since, until: customRange.until }
+        : periodWindow("last7", null, nowIso, schedule);
     default:
-      return { since: manilaMidnight(nowIso, LAST_DAYS - 1), until: null };
+      return { since: dayStart(nowIso, LAST_DAYS - 1, schedule), until: null };
   }
 }
 
@@ -248,10 +268,12 @@ export interface QueryContext {
   isStoreWide: boolean;
   /** The branch an owner drilled into from the portfolio, if any. */
   drilledOutletId: string | null;
+  /** The store's business-day cutoffs; omitted = Manila midnight. */
+  schedule?: CutoffSchedule;
 }
 
 export function toActivityQuery(state: ActivityFilters, ctx: QueryContext): Omit<ActivityQuery, "cursor" | "limit"> {
-  const window = periodWindow(state.period, state.customRange, ctx.nowIso);
+  const window = periodWindow(state.period, state.customRange, ctx.nowIso, ctx.schedule);
   return {
     tenantId: ctx.tenantId,
     since: window.since,

@@ -7,6 +7,12 @@
 //
 // Pure functions only — no data fetching — so the filter/ranking maths stays
 // unit-testable and the screen stays presentational.
+//
+// A day is the store's BUSINESS day when `schedule` is given (a 1 AM sale on a
+// 3 AM-cutoff store is the night before's); without one it is the local
+// calendar date at `offsetMs`, exactly as before.
+
+import { MIDNIGHT_SCHEDULE, tradingDayOf, type CutoffSchedule } from "./business-day/trading-day";
 
 /** Default UTC offset: Philippines (Asia/Manila) is a fixed UTC+8, no DST. */
 export const DEFAULT_TZ_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -67,6 +73,8 @@ export interface ProductAnalyticsOptions {
   /** Max products shown per day; omitted means no cap. */
   topN?: number;
   offsetMs?: number;
+  /** The store's business-day cutoffs; empty/omitted = the calendar day at `offsetMs`. */
+  schedule?: CutoffSchedule;
 }
 
 export interface ProductAnalyticsResult {
@@ -86,11 +94,17 @@ export interface ProductDelta extends ProductTotals {
   isNew: boolean;
 }
 
-/** Local-day date key "YYYY-MM-DD" for an epoch-ms instant. */
+/**
+ * Day key "YYYY-MM-DD" for an epoch-ms instant: the business day under a
+ * non-empty `schedule` (which is Manila-based and ignores `offsetMs`), else the
+ * local calendar date at `offsetMs`.
+ */
 export function productDateKey(
   atMs: number,
-  offsetMs: number = DEFAULT_TZ_OFFSET_MS
+  offsetMs: number = DEFAULT_TZ_OFFSET_MS,
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE
 ): string {
+  if (schedule.length > 0) return tradingDayOf(new Date(atMs).toISOString(), schedule);
   return new Date(atMs + offsetMs).toISOString().split("T")[0];
 }
 
@@ -281,7 +295,7 @@ export function buildProductAnalytics(
   const dateByOrderId = new Map<string, string>();
   for (const order of orders) {
     if (!matchesOrder(order, options)) continue;
-    dateByOrderId.set(order.id, productDateKey(order.createdAtMs, offsetMs));
+    dateByOrderId.set(order.id, productDateKey(order.createdAtMs, offsetMs, options.schedule));
   }
 
   const window = emptyWindow();
@@ -362,7 +376,7 @@ export function buildProductAnalyticsComparison(
     if (window === null) continue;
     placementByOrderId.set(order.id, {
       window,
-      date: productDateKey(order.createdAtMs, offsetMs),
+      date: productDateKey(order.createdAtMs, offsetMs, options.schedule),
     });
   }
 

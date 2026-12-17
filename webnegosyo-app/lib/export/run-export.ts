@@ -27,6 +27,7 @@ import {
 } from "./orders-export";
 import { buildDailySalesCsv, type SalesOrderInput } from "./sales-export";
 import { shareCsv, type ShareCsvInput } from "./share";
+import { MIDNIGHT_SCHEDULE, type CutoffSchedule } from "../business-day/trading-day";
 
 type ShareFn = (input: ShareCsvInput) => Promise<string>;
 
@@ -49,6 +50,8 @@ export interface RunOrdersExportInput {
   window?: DateWindow;
   /** File name for a picked period (named from its business days). */
   fileName?: string;
+  /** The store's business-day cutoffs: preset windows, file name and the Business Day column follow them. */
+  schedule?: CutoffSchedule;
   share?: ShareFn;
 }
 
@@ -61,9 +64,10 @@ export async function runOrdersExport({
   fetchLimit,
   window: pickedWindow,
   fileName,
+  schedule = MIDNIGHT_SCHEDULE,
   share = shareCsv,
 }: RunOrdersExportInput): Promise<ExportCoverage> {
-  const window = pickedWindow ?? resolveDateWindow(preset, nowMs);
+  const window = pickedWindow ?? resolveDateWindow(preset, nowMs, undefined, schedule);
   const coverage = resolveExportCoverage({
     fetchedCount: orders.length,
     fetchLimit,
@@ -71,8 +75,8 @@ export async function runOrdersExport({
     window,
   });
   const filtered = filterOrdersForExport(orders, { window, status });
-  const csv = buildOrdersCsv(filtered, groupItemsByOrder(items));
-  await share({ fileName: fileName ?? exportFileName("orders", window), csv });
+  const csv = buildOrdersCsv(filtered, groupItemsByOrder(items), undefined, schedule);
+  await share({ fileName: fileName ?? exportFileName("orders", window, undefined, schedule), csv });
   return coverage;
 }
 
@@ -81,6 +85,8 @@ export interface RunSalesExportInput {
   preset: DateRangePreset;
   nowMs: number;
   fetchLimit: number;
+  /** The store's business-day cutoffs: the window and every row are business days. */
+  schedule?: CutoffSchedule;
   share?: ShareFn;
 }
 
@@ -89,17 +95,18 @@ export async function runSalesExport({
   preset,
   nowMs,
   fetchLimit,
+  schedule = MIDNIGHT_SCHEDULE,
   share = shareCsv,
 }: RunSalesExportInput): Promise<ExportCoverage> {
-  const window = resolveDateWindow(preset, nowMs);
+  const window = resolveDateWindow(preset, nowMs, undefined, schedule);
   const coverage = resolveExportCoverage({
     fetchedCount: orders.length,
     fetchLimit,
     oldestFetchedMs: oldestCreationMs(orders),
     window,
   });
-  const csv = buildDailySalesCsv(orders, window);
-  await share({ fileName: exportFileName("sales", window), csv });
+  const csv = buildDailySalesCsv(orders, window, undefined, schedule);
+  await share({ fileName: exportFileName("sales", window, undefined, schedule), csv });
   return coverage;
 }
 

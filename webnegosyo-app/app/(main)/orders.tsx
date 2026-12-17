@@ -458,6 +458,7 @@ export default function OrdersScreen() {
         status: filter === "all" ? undefined : filter,
         nowMs: Date.now(),
         fetchLimit: source.fetchLimit,
+        schedule,
         // A picked period exports exactly those business days.
         ...(dateWindow && dateSelection
           ? { window: dateWindow, fileName: orderHistoryExportFileName(dateSelection) ?? undefined }
@@ -467,7 +468,7 @@ export default function OrdersScreen() {
       if (!coverage.isComplete) {
         Alert.alert(
           "Export shared",
-          `The file includes orders since ${formatExportDay(coverage.effectiveStartMs)} only — older orders exceed the fetch limit.`
+          `The file includes orders since ${formatExportDay(coverage.effectiveStartMs, undefined, schedule)} only — older orders exceed the fetch limit.`
         );
       }
     } catch (e: unknown) {

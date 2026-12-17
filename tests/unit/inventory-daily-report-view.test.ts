@@ -16,6 +16,7 @@ import {
   formatQuantity,
   formatBusinessDayLabel,
   describeReportCaveats,
+  describeDayStart,
 } from '@/lib/inventory/daily-report-view'
 import type { DailyInventoryReport } from '@/lib/inventory/daily-report'
 
@@ -120,5 +121,19 @@ describe('describeReportCaveats', () => {
   test('stays silent when everything was counted and priced', () => {
     // A caveat that is always present is a caveat nobody reads.
     expect(describeReportCaveats(report({ countedCount: 5 }))).toEqual([])
+  })
+})
+
+describe('describeDayStart', () => {
+  test('says nothing for a midnight day or an unknown cutoff', () => {
+    expect(describeDayStart(0)).toBeNull()
+    expect(describeDayStart(undefined)).toBeNull()
+    expect(describeDayStart(7)).toBeNull()
+  })
+
+  test('explains a day that starts after midnight', () => {
+    expect(describeDayStart(180)).toBe(
+      'Your business day starts at 3:00 AM, so anything after midnight counts on the day before.',
+    )
   })
 })

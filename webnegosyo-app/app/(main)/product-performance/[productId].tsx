@@ -79,8 +79,9 @@ export default function ProductPerformanceScreen() {
         menuItemId: productId,
         window: period.window,
         previous: canCompare ? period.previous : null,
+        schedule,
       }),
-    [sales.lines, catalog, productId, period, canCompare]
+    [sales.lines, catalog, productId, period, canCompare, schedule]
   );
   const insights = useMemo(() => buildProductInsights(product), [product]);
 

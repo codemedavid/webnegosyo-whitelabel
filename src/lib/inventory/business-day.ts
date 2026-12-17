@@ -139,8 +139,15 @@ function isRealDayKey(value: string): boolean {
 export function resolveReportDay(
   requestedDay: string | undefined,
   nowIso: string,
+  /**
+   * Today's key when the store has a business-day cutoff
+   * (`tradingDayOf(nowIso, schedule)`); defaults to the Manila calendar day.
+   * Passed in rather than computed so this module keeps no dependency on the
+   * schedule (which is built on top of it).
+   */
+  todayKey: string = toBusinessDayKey(nowIso),
 ): ReportDaySelection {
-  const latestDayKey = toBusinessDayKey(nowIso)
+  const latestDayKey = todayKey
   const fallback = previousBusinessDayKey(latestDayKey)
 
   if (!requestedDay || !isRealDayKey(requestedDay)) {

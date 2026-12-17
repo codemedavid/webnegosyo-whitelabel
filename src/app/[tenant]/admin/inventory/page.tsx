@@ -29,10 +29,13 @@ import {
 import { createSupabaseOutletRepository } from '@/lib/outlets/supabase-outlet-repository'
 import type { CountSessionProgress } from '@/lib/inventory/count-session'
 import { getDailyRevenue } from '@/lib/inventory/daily-revenue-read'
+import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getTenantSecrets, mergeTenantSecrets } from '@/lib/tenant-secrets'
 import { resolveReportScope } from '@/lib/inventory/report-scope'
 import { resolveReportDay } from '@/lib/inventory/business-day'
+import { readCutoffScheduleForDisplay } from '@/lib/business-day/read-schedule'
+import { MIDNIGHT_SCHEDULE, tradingDayOf, type CutoffSchedule } from '@/lib/business-day/trading-day'
 import type { DailyInventoryReportForDay } from '@/lib/inventory/daily-report-read'
 import type { NamedBranch } from '@/lib/inventory/branch-stock-view'
 import type { Outlet, Tenant } from '@/types/database'
@@ -83,9 +86,10 @@ async function readDailyReport(
   tenantId: string,
   dayKey: string,
   outletId: string | null,
+  schedule: CutoffSchedule,
 ): Promise<DailyInventoryReportForDay | undefined> {
   try {
-    return await getDailyInventoryReport(tenantId, dayKey, outletId)
+    return await getDailyInventoryReport(tenantId, dayKey, outletId, schedule)
   } catch (error) {
     console.error('[inventory] daily report read failed', { tenantId, dayKey, error })
     return undefined
@@ -170,11 +174,17 @@ export default async function AdminInventoryPage({
   const access = resolveInventoryAccess(caller)
   const reads = planInventoryReads(access)
 
-  // The report reconciles one Manila day: what the trade took off the shelf and
+  // The report reconciles one BUSINESS day (the store's cutoff, e.g. 3 AM for
+  // a bar; midnight when none is set): what the trade took off the shelf and
   // what it cost. Scoped to whoever is looking, matching the quantities above
   // it — a branch admin was previously shown every branch's movements
   // reconciled into one day and presented as their own.
-  const { dayKey, latestDayKey } = resolveReportDay(day, new Date().toISOString())
+  // A failed schedule read shows midnight-to-midnight rather than no report.
+  const schedule = reads.shouldReadDailyReport
+    ? (await readCutoffScheduleForDisplay(await createClient(), tenant.id)).schedule
+    : MIDNIGHT_SCHEDULE
+  const nowIso = new Date().toISOString()
+  const { dayKey, latestDayKey } = resolveReportDay(day, nowIso, tradingDayOf(nowIso, schedule))
   const reportScope = resolveReportScope({
     scope,
     orderBackend: tenant.order_backend ?? null,
@@ -239,12 +249,12 @@ export default async function AdminInventoryPage({
       ),
     ),
     // Priced on every line, so not read at all without `costs`.
-    reads.shouldReadDailyReport ? readDailyReport(tenant.id, dayKey, reportScope.outletId) : undefined,
+    reads.shouldReadDailyReport ? readDailyReport(tenant.id, dayKey, reportScope.outletId, schedule) : undefined,
     // Read alongside the report rather than after it; only shown when the
     // report itself was read (below). Needs `reports` as well as `costs`.
     reads.shouldReadRevenue && reportScope.isRevenueBranchScoped
       ? withOrderCredentials(tenant).then((withKeys) =>
-          getDailyRevenue(withKeys, dayKey, {}, reportScope.outletId),
+          getDailyRevenue(withKeys, dayKey, {}, reportScope.outletId, schedule),
         )
       : undefined,
     readOpenCount(tenant.id, scope, reportScope.outletId),

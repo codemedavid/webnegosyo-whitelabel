@@ -39,6 +39,48 @@ describe("periodWindow", () => {
   });
 });
 
+describe("periodWindow with a 3 AM business-day cutoff", () => {
+  const THREE_AM = [{ effectiveFrom: "2026-01-01", cutoffMinutes: 180 }];
+  // 2026-10-13 01:30 AM Manila: still the night of business day 2026-10-12.
+  const HALF_PAST_ONE = "2026-10-12T17:30:00.000Z";
+
+  it("keeps a 1:30 AM moment in the previous business day's Today", () => {
+    // Business day 2026-10-12 opened at 3:00 AM Manila that day.
+    expect(periodWindow("today", null, HALF_PAST_ONE, THREE_AM)).toEqual({
+      since: "2026-10-11T19:00:00.000Z",
+      until: null,
+    });
+    // Without a schedule the same moment is already the 13th's Today.
+    expect(periodWindow("today", null, HALF_PAST_ONE).since).toBe("2026-10-12T16:00:00.000Z");
+  });
+
+  it("bounds Yesterday, the last 7 days and This month at the cutoff", () => {
+    expect(periodWindow("yesterday", null, HALF_PAST_ONE, THREE_AM)).toEqual({
+      since: "2026-10-10T19:00:00.000Z",
+      until: "2026-10-11T19:00:00.000Z",
+    });
+    expect(periodWindow("last7", null, HALF_PAST_ONE, THREE_AM).since).toBe("2026-10-05T19:00:00.000Z");
+    expect(periodWindow("month", null, HALF_PAST_ONE, THREE_AM).since).toBe("2026-09-30T19:00:00.000Z");
+  });
+
+  it("is the Manila-midnight answer with an empty schedule", () => {
+    for (const period of ["today", "yesterday", "last7", "month"] as const) {
+      expect(periodWindow(period, null, NOW, [])).toEqual(periodWindow(period, null, NOW));
+    }
+  });
+
+  it("reaches the feed query through the context", () => {
+    const query = toActivityQuery(DEFAULT_ACTIVITY_FILTERS, {
+      tenantId: "t1",
+      nowIso: HALF_PAST_ONE,
+      isStoreWide: true,
+      drilledOutletId: null,
+      schedule: THREE_AM,
+    });
+    expect(query.since).toBe("2026-10-05T19:00:00.000Z");
+  });
+});
+
 describe("activityFiltersReducer", () => {
   it("narrows to one category from a quick chip, and back to everything", () => {
     const money = activityFiltersReducer(DEFAULT_ACTIVITY_FILTERS, { type: "quick", value: "money" });

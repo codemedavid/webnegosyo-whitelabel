@@ -1,5 +1,10 @@
 /**
- * Reads one Manila day of the ledger and reconciles it into the daily report.
+ * Reads one BUSINESS day of the ledger and reconciles it into the daily report.
+ *
+ * The day is the store's (`business-day/trading-day.ts`): a bar with a 3 AM
+ * cutoff gets its 1 AM movements on the night they belong to, the same day its
+ * stock counts are stamped with (`inventory_counts.business_day` is set by
+ * `business_day_of` in the database). No cutoff = the Manila calendar day.
  *
  * Uses the RLS server client, NOT the service role. The write side of inventory
  * needs service role because depletion runs behind a customer order with no
@@ -19,7 +24,7 @@ import {
   type DailyReportIngredient,
   type DailyReportMovement,
 } from '@/lib/inventory/daily-report'
-import { resolveBusinessDayWindow } from '@/lib/inventory/business-day'
+import { MIDNIGHT_SCHEDULE, cutoffMinutesFor, tradingDayWindow, type CutoffSchedule } from '@/lib/business-day/trading-day'
 import type { StockMovementReason } from '@/lib/inventory/stock-ledger'
 import type { CountSessionProgress } from '@/lib/inventory/count-session'
 import { judgeDaysCounts, type DayCountRow } from '@/lib/inventory/day-counts'
@@ -52,8 +57,13 @@ async function readAll<T>(what: string, page: RowPage): Promise<T[]> {
 }
 
 export interface DailyInventoryReportForDay extends DailyInventoryReport {
-  /** The Manila day this covers, `YYYY-MM-DD`. */
+  /** The business day this covers, `YYYY-MM-DD` (the date it starts on). */
   dayKey: string
+  /**
+   * Minutes after Manila midnight the day starts (its business-day cutoff).
+   * 0 = midnight to midnight. Optional so older fixtures still type-check.
+   */
+  cutoffMinutes?: number
   /**
    * How far the day's stock count got, or `null` when nobody opened one.
    *
@@ -86,7 +96,7 @@ interface UnitRow {
 }
 
 /**
- * The report for one Manila day.
+ * The report for one business day of `schedule` (midnight when none).
  *
  * The window is half-open (`>= start`, `< end`) so consecutive days tile the
  * timeline and no movement is ever counted twice.
@@ -95,9 +105,10 @@ export async function getDailyInventoryReport(
   tenantId: string,
   dayKey: string,
   outletId?: string | null,
+  schedule: CutoffSchedule = MIDNIGHT_SCHEDULE,
 ): Promise<DailyInventoryReportForDay> {
   const supabase = await createClient()
-  const { startIso, endIso } = resolveBusinessDayWindow(dayKey)
+  const { startIso, endIso } = tradingDayWindow(dayKey, schedule)
 
   /**
    * Narrowed to one branch, or left whole.
@@ -190,6 +201,7 @@ export async function getDailyInventoryReport(
 
   return {
     dayKey,
+    cutoffMinutes: cutoffMinutesFor(schedule, dayKey),
     countSession: countResult.error
       ? null
       : judgeDaysCounts((countResult.data ?? []) as unknown as DayCountRow[], movementRows),
