@@ -123,31 +123,32 @@ describe('fetchCustomerOrderFacts', () => {
     expect(calls[0].filters.some(([operation]) => operation === 'gte')).toBe(false)
   })
   it('reads orders and their items for a platform-backed tenant', async () => {
-    const { client, calls } = fakeClient({
-      orders: {
-        data: [
-          {
-            id: 'order-1',
-            customer_id: 'customer-a',
-            customer_contact: '+639171234567',
-            status: 'delivered',
-            payment_status: 'paid',
-            outlet_id: null,
-            total: '250.00',
-            created_at: '2026-09-01T02:00:00.000Z',
-            updated_at: '2026-09-01T03:00:00.000Z',
-            source: 'web',
-          },
-        ],
-      },
-      order_items: {
-        data: [
-          { order_id: 'order-1', menu_item_id: 'menu-1', menu_item_name: 'Latte', quantity: 2, price: 120 },
-        ],
-      },
+    const { client, requests } = delayedTables({
+      orders: [
+        {
+          id: 'order-1',
+          tenant_id: 'tenant-1',
+          customer_id: 'customer-a',
+          customer_contact: '+639171234567',
+          status: 'delivered',
+          payment_status: 'paid',
+          outlet_id: null,
+          total: '250.00',
+          created_at: '2026-09-01T02:00:00.000Z',
+          updated_at: '2026-09-01T03:00:00.000Z',
+          source: 'web',
+        },
+        // Another store's order: the tenant filter must keep it out.
+        { ...manyOrders(1)[0], id: 'order-elsewhere', tenant_id: 'tenant-2' },
+      ],
+      order_items: [
+        { order_id: 'order-1', menu_item_id: 'menu-1', menu_item_name: 'Latte', quantity: 2, price: 120 },
+      ],
     })
 
-    const result = await fetchCustomerOrderFacts(PLATFORM_TENANT, { days: 30, platformClient: client })
+    const result = await fetchCustomerOrderFacts(PLATFORM_TENANT, {
+      days: 30, platformClient: client, now: new Date('2026-09-10T00:00:00.000Z'),
+    })
 
     expect(result.coverage.complete).toBe(true)
     expect(result.facts).toHaveLength(1)
@@ -157,8 +158,8 @@ describe('fetchCustomerOrderFacts', () => {
       netTotal: 250,
       items: [expect.objectContaining({ menuItemId: 'menu-1', quantity: 2 })],
     })
-    expect(calls[0]).toMatchObject({ table: 'orders' })
-    expect(calls[0].filters).toContainEqual(['eq', 'tenant_id', 'tenant-1'])
+    // Items come back inside the order page: no second pass over order_items.
+    expect(requests.map(call => call.table)).toEqual(['orders'])
   })
 
   it('reads the platform-side ledger for a Convex tenant, scoped to that backend', async () => {
@@ -244,38 +245,26 @@ describe('fetchCustomerOrderFacts', () => {
     expect(result.coverage.complete).toBe(true)
   })
 
-  it('reads item chunks through at most eight lanes while preserving every order and item', async () => {
-    jest.useFakeTimers()
-    try {
-      const orders = manyOrders(3000)
-      let active = 0
-      let peak = 0
-      const { client, requests } = delayedTables({
-        orders,
-        order_items: orders.map(order => ({
-          order_id: order.id, menu_item_id: order.id, menu_item_name: 'Latte', quantity: 1, price: 10,
-        })),
-      }, async table => {
-        if (table !== 'order_items') return
-        active++
-        peak = Math.max(peak, active)
-        await new Promise(resolve => setTimeout(resolve, 20))
-        active--
-      })
-      const pending = fetchCustomerOrderFacts(PLATFORM_TENANT, { ...LIFETIME, platformClient: client })
+  it('reads every order and its items in one request per page of orders', async () => {
+    // A 17,800-order store used to spend 119 extra round trips on item chunks
+    // (~8 s of ~14 s, 2026-11-24), past the app's deadline.
+    const orders = manyOrders(3000)
+    const { client, requests } = delayedTables({
+      orders,
+      order_items: orders.map(order => ({
+        order_id: order.id, menu_item_id: order.id, menu_item_name: 'Latte', quantity: 1, price: 10,
+      })),
+    })
 
-      await jest.advanceTimersByTimeAsync(200)
-      const result = await pending
-      expect(peak).toBe(8)
-      // 150 order ids per request keeps the URL bounded: 3000 orders = 20 reads.
-      expect(requests.filter(call => call.table === 'order_items')).toHaveLength(20)
-      expect(result.coverage.complete).toBe(true)
-      expect(result.facts).toHaveLength(3000)
-      for (const fact of result.facts) {
-        expect(fact.items).toEqual([expect.objectContaining({ menuItemId: fact.externalOrderId })])
-      }
-    } finally {
-      jest.useRealTimers()
+    const result = await fetchCustomerOrderFacts(PLATFORM_TENANT, { ...LIFETIME, platformClient: client })
+
+    expect(requests.filter(call => call.table === 'order_items')).toHaveLength(0)
+    // The first page, then one side-by-side batch (its pages past the end come back empty).
+    expect(requests.filter(call => call.table === 'orders').length).toBeLessThanOrEqual(7)
+    expect(result.coverage.complete).toBe(true)
+    expect(result.facts).toHaveLength(3000)
+    for (const fact of result.facts) {
+      expect(fact.items).toEqual([expect.objectContaining({ menuItemId: fact.externalOrderId })])
     }
   })
 
@@ -330,8 +319,8 @@ describe('fetchCustomerOrderFacts', () => {
     expect(times).toEqual([...times].sort().reverse())
   })
 
-  it('keeps order totals and stops starting item reads when one fails', async () => {
-    const { client, requests } = delayedTables(
+  it('keeps order totals when the items cannot be read, and says favourites are missing', async () => {
+    const { client } = delayedTables(
       { orders: manyOrders(3000), order_items: [] },
       undefined,
       { order_items: 'item database unavailable' },
@@ -345,25 +334,29 @@ describe('fetchCustomerOrderFacts', () => {
       complete: false,
       note: expect.stringContaining('item database unavailable'),
     })
-    expect(requests.filter(call => call.table === 'order_items').length).toBeLessThanOrEqual(8)
   })
 
-  it('paginates line items within an order chunk', async () => {
-    const { client, calls } = fakeClient({
-      orders: { data: [{
-        id: 'large-order', customer_id: 'customer-a', status: 'delivered',
-        total: 6000, created_at: '2026-09-01T02:00:00.000Z', source: 'web',
-      }] },
-      order_items: { data: Array.from({ length: 1600 }, (_, index) => ({
+  it('reports the order database as unreachable when even the plain order read fails', async () => {
+    const { client } = delayedTables({ orders: manyOrders(10), order_items: [] }, undefined, { orders: 'connection refused' })
+
+    const result = await fetchCustomerOrderFacts(PLATFORM_TENANT, { ...LIFETIME, platformClient: client })
+
+    expect(result.facts).toEqual([])
+    expect(result.coverage).toEqual({ complete: false, note: expect.stringContaining('connection refused') })
+  })
+
+  it('keeps every line of an order with more than 1000 of them', async () => {
+    const { client } = delayedTables({
+      orders: [{ ...manyOrders(1)[0], id: 'large-order', total: 6000 }],
+      order_items: Array.from({ length: 1600 }, (_, index) => ({
         order_id: 'large-order', menu_item_id: `menu-${index}`,
         menu_item_name: `Dish ${index}`, quantity: 1, price: 10,
-      })) },
+      })),
     })
 
     const result = await fetchCustomerOrderFacts(PLATFORM_TENANT, { ...LIFETIME, platformClient: client })
 
     expect(result.facts[0].items).toHaveLength(1600)
     expect(result.coverage.complete).toBe(true)
-    expect(calls.filter(call => call.table === 'order_items')).toHaveLength(2)
   })
 })

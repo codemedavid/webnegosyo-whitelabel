@@ -30,6 +30,16 @@ import { asAppUserQueryClient, fetchAppUserScope } from '@/lib/queries/fetch-app
  * saved names put on the best customers. Names are looked up for those few ids
  * only, inside this tenant.
  */
+/**
+ * Run beside the platform database (Supabase ap-southeast-2 = Vercel syd1),
+ * not in the project's default iad1: this route reads a store's whole order
+ * history in dozens of PostgREST pages, and every page crossed the Pacific
+ * twice. The busiest store took 11–14 s even from Manila (2026-11-24), past the
+ * app's old 15 s deadline. Everything this route touches is that database.
+ */
+export const preferredRegion = 'syd1'
+export const maxDuration = 60
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
 

@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /**
  * LIVE timing of the Reports tab's server read (`POST /api/customers/hub-overview`)
- * on a real, busy store. The merchant app gives up after 15 s
+ * on a real, busy store. The merchant app gives up after 30 s
  * (`OVERVIEW_TIMEOUT_MS`), so the read must finish well inside that.
  *
  * Read-only (service role, like the route after its access checks).

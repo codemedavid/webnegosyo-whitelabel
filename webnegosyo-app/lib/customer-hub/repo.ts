@@ -21,9 +21,12 @@ const OVERVIEW_PATH = "/api/customers/hub-overview";
 const OVERVIEW_DAYS = 90;
 /**
  * Longer than a voucher lookup, which runs with a customer waiting at the
- * counter; this is a dashboard the merchant chose to open.
+ * counter; this is a dashboard the merchant chose to open. The server reads a
+ * store's whole history, and 15 s was too short for the busiest one (17,800
+ * orders took 11–14 s, 2026-11-24), so its owner saw "could not be loaded" on
+ * nearly every open.
  */
-const OVERVIEW_TIMEOUT_MS = 15_000;
+const OVERVIEW_TIMEOUT_MS = 30_000;
 
 export type HubOverviewResult =
   | { ok: true; overview: HubOverview }

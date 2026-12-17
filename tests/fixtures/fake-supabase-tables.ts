@@ -154,6 +154,28 @@ function sortRows(rows: readonly FakeRow[], orderings: readonly Ordering[]): Fak
   })
 }
 
+/** `child(col, col)` in a select list: a PostgREST embed. */
+const EMBED_PATTERN = /^([a-z_][a-z0-9_]*)\((.*)\)$/i
+
+/** Split a select list at top-level commas, keeping `child(a, b)` embeds whole. */
+function splitSelect(columns: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let current = ''
+  for (const character of columns) {
+    if (character === '(') depth++
+    if (character === ')') depth--
+    if (character === ',' && depth === 0) {
+      parts.push(current.trim())
+      current = ''
+    } else {
+      current += character
+    }
+  }
+  if (current.trim()) parts.push(current.trim())
+  return parts
+}
+
 /**
  * An in-memory stand-in for a Supabase client: enough of the query builder to
  * run real repository and report readers.
@@ -164,6 +186,9 @@ function sortRows(rows: readonly FakeRow[], orderings: readonly Ordering[]): Fak
  *   order (filter → sort → window → cap), whatever order they were chained in.
  * - Only selected columns come back, so a column the code forgets to select
  *   shows up as a missing field rather than passing silently.
+ * - A `child(col, …)` embed returns the child rows whose `<singular parent>_id`
+ *   is the row's `id` (`orders` → `order_items.order_id`), uncapped like
+ *   PostgREST; a failure seeded for the child fails the parent request.
  * - `or()` applies simple clauses (eq, neq, is.null, not.is.null, ilike); an
  *   `or` with anything else (nested `and(...)`, other operators) is ignored, so
  *   seed only rows that filter would keep. A `not()` operator that is not
@@ -192,6 +217,7 @@ export function fakeSupabaseTables(
     const predicates: Predicate[] = []
     const orderings: Ordering[] = []
     let selected: string[] | null = null
+    let embeds: Array<{ table: string; columns: string[] }> = []
     let selectOptions: SelectOptions = {}
     let window: { from: number; to: number | null } = { from: 0, to: null }
     let mutation: Mutation | null = null
@@ -203,8 +229,13 @@ export function fakeSupabaseTables(
 
     const query = {
       select(columns = '*', options: SelectOptions = {}) {
-        const list = columns.split(',').map((column) => column.trim())
-        selected = list.includes('*') ? null : list
+        const list = splitSelect(columns)
+        embeds = list.flatMap((column) => {
+          const embed = EMBED_PATTERN.exec(column)
+          return embed ? [{ table: embed[1], columns: splitSelect(embed[2]) }] : []
+        })
+        const plain = list.filter((column) => !EMBED_PATTERN.test(column))
+        selected = plain.includes('*') ? null : plain
         selectOptions = options
         if (mutation) mutation.returning = true
         return query
@@ -263,10 +294,22 @@ export function fakeSupabaseTables(
       then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => settle().then(resolve, reject),
     }
 
-    const project = (row: FakeRow): FakeRow =>
-      selected === null
-        ? { ...row }
-        : Object.fromEntries(selected.filter((column) => column in row).map((column) => [column, row[column]]))
+    const project = (row: FakeRow): FakeRow => {
+      const own =
+        selected === null
+          ? { ...row }
+          : Object.fromEntries(selected.filter((column) => column in row).map((column) => [column, row[column]]))
+      for (const embed of embeds) own[embed.table] = embeddedRows(table, row, embed)
+      return own
+    }
+
+    /** A child table embedded over `<child>.<singular parent>_id`; never capped, like PostgREST. */
+    const embeddedRows = (parent: string, row: FakeRow, embed: { table: string; columns: string[] }): FakeRow[] => {
+      const foreignKey = `${parent.replace(/s$/, '')}_id`
+      return rowsOf(embed.table)
+        .filter((child) => child[foreignKey] === row.id)
+        .map((child) => Object.fromEntries(embed.columns.filter((column) => column in child).map((column) => [column, child[column]])))
+    }
 
     function settleWrite({ kind, patch, options, returning }: Mutation) {
       const matches = (row: FakeRow) => predicates.every((predicate) => predicate(row))
@@ -289,9 +332,11 @@ export function fakeSupabaseTables(
 
     async function settle() {
       seen.push(table)
-      if (failures[table]) {
+      // An embedded table that fails fails the whole request, as it does in PostgREST.
+      const failure = failures[table] ?? embeds.map((embed) => failures[embed.table]).find(Boolean)
+      if (failure) {
         requests.push({ table, ...window, returned: 0 })
-        return { data: null as FakeRow[] | null, error: { message: failures[table] } as { message: string } | null, count: null as number | null }
+        return { data: null as FakeRow[] | null, error: { message: failure } as { message: string } | null, count: null as number | null }
       }
 
       if (mutation) return settleWrite(mutation)
