@@ -26,6 +26,7 @@ import { shouldMarkOrderPaid } from "./order-paid-state";
 import {
   confirmPaidRoute,
   handoverPaidRoute,
+  hasOrderMethod,
   paymentPromptCopy,
   paymentPromptFor,
   type PaymentPrompt,
@@ -39,6 +40,7 @@ export interface PaymentFlowOrder {
   total: number;
   paymentStatus?: string | null;
   paymentMethod?: string | null;
+  paymentMethodId?: string | null;
   customerData?: Record<string, unknown> | null;
 }
 
@@ -151,6 +153,16 @@ export function combinedPayment(payments: readonly CollectedPayment[], isWhole: 
   };
 }
 
+function matchMethodId(
+  order: PaymentFlowOrder,
+  methods: readonly CollectPaymentMethod[],
+): string | undefined {
+  if (order.paymentMethodId) return order.paymentMethodId;
+  const target = order.paymentMethod?.trim().toLowerCase();
+  if (!target) return undefined;
+  return methods.find((m) => m.name.trim().toLowerCase() === target)?.id;
+}
+
 function platformAlert(title: string, message: string): void {
   Alert.alert(title, message);
 }
@@ -235,14 +247,27 @@ export function useOrderPaymentFlow(input: OrderPaymentFlowInput): OrderPaymentF
       return;
     }
 
-    // An online payment the merchant has checked: recorded the way a web
-    // checkout records a paid order. Status first — confirming is what was
-    // asked for — then the payment, which must not undo a saved confirm.
+    // An online payment the merchant has checked: confirm first (what was
+    // asked for), then record a ledger charge under this staff member so End
+    // Shift ("Check GCash, Maya and cards") includes it alongside POS sales,
+    // and mark the order paid.
     setIsBusy(true);
     try {
       const isConfirmed = await advance(prompt.next);
       if (!isConfirmed) return;
       try {
+        if (collectGate.allowed && balanceDue > 0 && hasOrderMethod(order.paymentMethod)) {
+          await recordPayment({
+            orderId: order._id,
+            kind: "charge",
+            amount: balanceDue,
+            paymentMethodId: matchMethodId(order, methods),
+            paymentMethodName: order.paymentMethod?.trim(),
+            reference: customerReference(order) ?? undefined,
+            recordedBy: userId ?? undefined,
+            outletId,
+          });
+        }
         await updatePaymentStatus({ orderId: order._id, paymentStatus: "paid" });
       } catch {
         alert(
@@ -254,7 +279,7 @@ export function useOrderPaymentFlow(input: OrderPaymentFlowInput): OrderPaymentF
     } finally {
       setIsBusy(false);
     }
-  }, [prompt, order, isBusy, isDemo, alert, route, collectGate.allowed, advance, updatePaymentStatus]);
+  }, [prompt, order, isBusy, isDemo, alert, route, collectGate.allowed, balanceDue, methods, userId, outletId, advance, recordPayment, updatePaymentStatus]);
 
   const onUnpaid = useCallback(async () => {
     if (!prompt || !order || isBusy) return;
@@ -277,12 +302,25 @@ export function useOrderPaymentFlow(input: OrderPaymentFlowInput): OrderPaymentF
         });
         return;
       }
-      // The order carries its method: delivered + paid is the whole record.
+      // The order carries its method: deliver, record the ledger charge so
+      // End Shift sees the payment, and mark paid.
       setIsBusy(true);
       try {
         const isMoved = await advance(prompt.next);
         if (!isMoved) return;
         try {
+          if (collectGate.allowed && balanceDue > 0 && hasOrderMethod(order.paymentMethod)) {
+            await recordPayment({
+              orderId: order._id,
+              kind: "charge",
+              amount: balanceDue,
+              paymentMethodId: matchMethodId(order, methods),
+              paymentMethodName: order.paymentMethod?.trim(),
+              reference: customerReference(order) ?? undefined,
+              recordedBy: userId ?? undefined,
+              outletId,
+            });
+          }
           await updatePaymentStatus({ orderId: order._id, paymentStatus: "paid" });
         } catch (err) {
           console.warn("[order] Delivered, but the order still reads unpaid:", err);
@@ -302,7 +340,7 @@ export function useOrderPaymentFlow(input: OrderPaymentFlowInput): OrderPaymentF
     } finally {
       setIsBusy(false);
     }
-  }, [prompt, order, isBusy, isDemo, alert, alreadyPaidRoute, advance, updatePaymentStatus]);
+  }, [prompt, order, isBusy, isDemo, alert, alreadyPaidRoute, collectGate.allowed, balanceDue, methods, userId, outletId, advance, recordPayment, updatePaymentStatus]);
 
   /**
    * One payment, or a split tender (₱200 cash, the rest by GCash) as several:

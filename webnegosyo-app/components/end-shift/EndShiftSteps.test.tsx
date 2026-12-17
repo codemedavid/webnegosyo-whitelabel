@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
-import { BLIND_HINT, COUNT_HINT, CountStep, RemitStep, ResultStep, countHint } from "./EndShiftSteps";
+import { BLIND_HINT, COUNT_HINT, CountStep, NonCashStep, RemitStep, ResultStep, countHint } from "./EndShiftSteps";
 import { emptyDraft, type EndShiftDraft } from "../../lib/cash/shift-end-flow";
 import type { ShiftClosePreview, ShiftCountResult } from "../../lib/cash/shift-close-parse";
 
@@ -54,6 +54,19 @@ describe("CountStep", () => {
     fireEvent.press(screen.getByTestId("end-shift-key-8"));
     fireEvent.press(screen.getByTestId("end-shift-key-00"));
     expect(draft.typedCents).toBe(80000);
+  });
+});
+
+describe("NonCashStep", () => {
+  it("renders All match and leave-to-owner controls once each", () => {
+    render(
+      <NonCashStep
+        answers={[{ key: "name:maribank", label: "Maribank", expectedCents: 65500, count: 1, check: "pending", declaredCents: null, note: "" }]}
+        onChange={jest.fn()}
+      />,
+    );
+    expect(screen.getAllByText("All match")).toHaveLength(1);
+    expect(screen.getAllByText("I'll leave this to the owner")).toHaveLength(1);
   });
 });
 

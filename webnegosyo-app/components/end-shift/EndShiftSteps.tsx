@@ -4,7 +4,7 @@ import { StyleSheet, Text, TextInput, View } from "react-native";
 import { CountModeSwitch } from "../cash/CountModeSwitch";
 import { DenominationCounter } from "../cash/DenominationCounter";
 import { NonCashCheck } from "../cash/NonCashCheck";
-import { markAllNonCash, type NonCashAnswer } from "../cash/non-cash";
+import type { NonCashAnswer } from "../cash/non-cash";
 import { ReasonChips } from "../cash/ReasonChips";
 import { RemitToPicker } from "../cash/RemitToPicker";
 import type { CashReceiver, RemitHow, RemitTarget } from "../cash/remit-target";
@@ -94,13 +94,7 @@ export function NonCashStep({ answers, onChange }: NonCashStepProps) {
     <View style={styles.step}>
       <Text style={styles.title}>Check GCash, Maya and cards</Text>
       <Text style={styles.hint}>Compare each with your GCash app, Maya and the card terminal.</Text>
-      {answers && answers.length > 0 ? (
-        <Button label="All match" icon="check" tone="secondary" size="lg" onPress={() => onChange(markAllNonCash(answers, "matches"))} testID="end-shift-all-match" />
-      ) : null}
       <NonCashCheck value={answers} onChange={onChange} />
-      {answers && answers.length > 0 ? (
-        <Button label="I'll leave this to the owner" tone="ghost" onPress={() => onChange(markAllNonCash(answers, "unchecked"))} />
-      ) : null}
     </View>
   );
 }

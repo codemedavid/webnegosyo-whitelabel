@@ -66,11 +66,34 @@ describe("confirming an unpaid web order", () => {
     expect(hook.result.current.decisionSheet.visible).toBe(false);
   });
 
-  it("payment received by GCash: confirms, then marks paid, with no ledger row", async () => {
-    const { hook, calls } = setup();
+  it("payment received by GCash: confirms, records a ledger charge under this cashier, then marks paid", async () => {
+    const { hook, calls, recordPayment } = setup({
+      methods: [CASH, { id: "gcash-id", name: "GCash", isCash: false }],
+    });
+    act(() => hook.result.current.requestStatusChange("confirmed"));
+    await act(async () => hook.result.current.decisionSheet.onPaid());
+    expect(calls).toEqual(["status:confirmed", "ledger:450", "payment:paid"]);
+    expect(recordPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: "order-1",
+        kind: "charge",
+        amount: 450,
+        paymentMethodId: "gcash-id",
+        paymentMethodName: "GCash",
+        reference: "GC-77",
+        recordedBy: "user-1",
+      }),
+    );
+  });
+
+  it("payment received by GCash on a backend without a ledger: confirms and marks paid without recording", async () => {
+    const { hook, calls, recordPayment } = setup({
+      collectGate: { allowed: false, reason: "update", code: "ledger_absent" },
+    });
     act(() => hook.result.current.requestStatusChange("confirmed"));
     await act(async () => hook.result.current.decisionSheet.onPaid());
     expect(calls).toEqual(["status:confirmed", "payment:paid"]);
+    expect(recordPayment).not.toHaveBeenCalled();
   });
 
   it("payment received in cash: opens the cash pad, records the money, THEN confirms", async () => {
@@ -162,11 +185,24 @@ describe("handing over an unpaid order", () => {
     expect(calls).toEqual(["ledger:450", "payment:paid", "status:delivered"]);
   });
 
-  it("already paid by the order's own method: delivered, then marked paid", async () => {
-    const { hook, calls } = setup({ order: { ...readyOrder, paymentMethod: "GCash" } });
+  it("already paid by the order's own method: delivered, records a ledger charge, then marked paid", async () => {
+    const { hook, calls, recordPayment } = setup({
+      order: { ...readyOrder, paymentMethod: "GCash" },
+      methods: [CASH, { id: "gcash-id", name: "GCash", isCash: false }],
+    });
     act(() => hook.result.current.requestStatusChange("delivered"));
     await act(async () => hook.result.current.decisionSheet.onUnpaid());
-    expect(calls).toEqual(["status:delivered", "payment:paid"]);
+    expect(calls).toEqual(["status:delivered", "ledger:450", "payment:paid"]);
+    expect(recordPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderId: "order-1",
+        kind: "charge",
+        amount: 450,
+        paymentMethodId: "gcash-id",
+        paymentMethodName: "GCash",
+        recordedBy: "user-1",
+      }),
+    );
     expect(hook.result.current.decisionSheet.visible).toBe(false);
   });
 

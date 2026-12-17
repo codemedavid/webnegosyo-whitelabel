@@ -81,6 +81,11 @@ function OverviewBody({ payload, cards, onOpenMetric, onEditCards }: OverviewBod
   const bridge = receivedBridge(sections.summary?.ok ? sections.summary.data.values : null);
   const periods = sections.periods?.ok ? sections.periods.data : null;
   const go = (href: string) => router.push(href as never);
+  const [isOrderTypesExpanded, setIsOrderTypesExpanded] = useState(false);
+  const [isPaymentsExpanded, setIsPaymentsExpanded] = useState(false);
+
+  const hasMoreOrderTypes = orderTypes.length > MIX_ROWS;
+  const hasMorePayments = payments.length > MIX_ROWS;
 
   if (!sections.summary?.ok) {
     return <ErrorState title="Sales couldn’t load" message={sections.summary?.ok === false ? sections.summary.error.message : undefined} />;
@@ -100,12 +105,23 @@ function OverviewBody({ payload, cards, onOpenMetric, onEditCards }: OverviewBod
         footerLabel="See every item"
         onFooter={() => go(ITEMS_ROUTE)}
       />
-      <ShareListCard title="Order types" subtitle="Net sales by order type" rows={mixRows(orderTypes, "net_sales", "money", MIX_ROWS)} emptyText="No orders in this period." />
+      <ShareListCard
+        title="Order types"
+        subtitle="Net sales by order type"
+        rows={isOrderTypesExpanded ? shareRows(orderTypes, "net_sales", "money", orderTypes.length) : mixRows(orderTypes, "net_sales", "money", MIX_ROWS)}
+        emptyText="No orders in this period."
+        onRowPress={hasMoreOrderTypes ? () => setIsOrderTypesExpanded(true) : undefined}
+        footerLabel={hasMoreOrderTypes ? (isOrderTypesExpanded ? "Show fewer" : `Show all ${orderTypes.length} order types`) : undefined}
+        onFooter={hasMoreOrderTypes ? () => setIsOrderTypesExpanded((open) => !open) : undefined}
+      />
       <ShareListCard
         title="Money received"
         subtitle="By payment method · delivery fees included"
-        rows={mixRows(payments, "money_received", "money", MIX_ROWS)}
+        rows={isPaymentsExpanded ? shareRows(payments, "money_received", "money", payments.length) : mixRows(payments, "money_received", "money", MIX_ROWS)}
         emptyText="No money received in this period."
+        onRowPress={hasMorePayments ? () => setIsPaymentsExpanded(true) : undefined}
+        footerLabel={hasMorePayments ? (isPaymentsExpanded ? "Show fewer" : `Show all ${payments.length} payment methods`) : undefined}
+        onFooter={hasMorePayments ? () => setIsPaymentsExpanded((open) => !open) : undefined}
       >
         {bridge ? <ReceivedBridgeRows bridge={bridge} /> : null}
       </ShareListCard>

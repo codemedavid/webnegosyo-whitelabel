@@ -155,6 +155,43 @@ describe("SalesOverview", () => {
     expect(screen.getByText("₱47,220")).toBeTruthy();
   });
 
+  it("expands Everything else in Money received to reveal all payment methods", () => {
+    const fivePayments: ReportPayload = {
+      ...PAYLOAD,
+      sections: {
+        ...PAYLOAD.sections,
+        payments: {
+          ok: true,
+          data: {
+            rows: [
+              { key: "id:cash", label: "Cash", values: { money_received: 499_400 } },
+              { key: "id:card", label: "Debit Card | Credit Card", values: { money_received: 263_500 } },
+              { key: "id:maribank", label: "Maribank", values: { money_received: 149_500 } },
+              { key: "unspecified", label: "Not recorded", values: { money_received: 48_500 } },
+              { key: "id:gcash", label: "Gcash", values: { money_received: 45_000 } },
+            ],
+          },
+        },
+      },
+    };
+    mockUseSalesReport.mockReturnValue({ data: { ok: true, payload: fivePayments }, isLoading: false, error: null, refetch: jest.fn(), isRefetching: false, dataUpdatedAt: 1 });
+    render(<SalesOverview />);
+
+    expect(screen.getByText("Everything else")).toBeTruthy();
+    expect(screen.getByText("2 more")).toBeTruthy();
+    expect(screen.queryByText("Gcash")).toBeNull();
+
+    fireEvent.press(screen.getByText("Everything else"));
+    expect(screen.queryByText("Everything else")).toBeNull();
+    expect(screen.getByText("Gcash")).toBeTruthy();
+    expect(screen.getByText("Paid, method not picked")).toBeTruthy();
+    expect(screen.getByText("Show fewer")).toBeTruthy();
+
+    fireEvent.press(screen.getByText("Show fewer"));
+    expect(screen.getByText("Everything else")).toBeTruthy();
+    expect(screen.queryByText("Gcash")).toBeNull();
+  });
+
   it("explains a figure in plain words when tapped", () => {
     ready();
     render(<SalesOverview />);

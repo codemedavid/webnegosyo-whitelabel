@@ -15,10 +15,12 @@ interface ShareListCardProps {
   isRanked?: boolean;
   footerLabel?: string;
   onFooter?: () => void;
+  /** Optional tap handler for expandable rows (e.g. "Everything else"). */
+  onRowPress?: (row: ShareRow) => void;
 }
 
 /** A ranked or mixed list with each row's share drawn as a bar under it. */
-export function ShareListCard({ title, subtitle, rows, emptyText, isRanked = false, footerLabel, onFooter, children }: ShareListCardProps & { children?: React.ReactNode }) {
+export function ShareListCard({ title, subtitle, rows, emptyText, isRanked = false, footerLabel, onFooter, onRowPress, children }: ShareListCardProps & { children?: React.ReactNode }) {
   return (
     <View style={styles.card}>
       <View style={styles.heading}>
@@ -26,23 +28,36 @@ export function ShareListCard({ title, subtitle, rows, emptyText, isRanked = fal
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       </View>
       {rows.length === 0 ? <Text style={styles.empty}>{emptyText}</Text> : null}
-      {rows.map((row, index) => (
-        <View key={row.key} style={styles.row} accessible accessibilityLabel={`${row.label}, ${row.valueText}, ${Math.round(row.share * 100)}%${row.detail ? `, ${row.detail}` : ""}`}>
-          <View style={styles.rowTop}>
-            {isRanked ? <Text style={styles.rank}>{index + 1}</Text> : null}
-            <Text style={styles.label} numberOfLines={1}>
-              {row.label}
-            </Text>
-            <Text style={styles.value}>{row.valueText}</Text>
-          </View>
-          <View style={[styles.rowBottom, isRanked && styles.indented]}>
-            <View style={styles.track}>
-              <View style={[styles.fill, { width: `${Math.round(row.share * 100)}%` }]} />
+      {rows.map((row, index) => {
+        const isTappable = Boolean(onRowPress && row.key === "__everything_else");
+        const content = (
+          <>
+            <View style={styles.rowTop}>
+              {isRanked ? <Text style={styles.rank}>{index + 1}</Text> : null}
+              <Text style={styles.label} numberOfLines={1}>
+                {row.label}
+              </Text>
+              <Text style={styles.value}>{row.valueText}</Text>
             </View>
-            <Text style={styles.detail}>{row.detail ?? `${Math.round(row.share * 100)}%`}</Text>
+            <View style={[styles.rowBottom, isRanked && styles.indented]}>
+              <View style={styles.track}>
+                <View style={[styles.fill, { width: `${Math.round(row.share * 100)}%` }]} />
+              </View>
+              <Text style={[styles.detail, isTappable && styles.detailAction]}>{row.detail ?? `${Math.round(row.share * 100)}%`}</Text>
+            </View>
+          </>
+        );
+        const a11yLabel = `${row.label}, ${row.valueText}, ${Math.round(row.share * 100)}%${row.detail ? `, ${row.detail}` : ""}`;
+        return isTappable ? (
+          <TouchableOpacity key={row.key} style={styles.row} onPress={() => onRowPress?.(row)} accessibilityRole="button" accessibilityLabel={a11yLabel}>
+            {content}
+          </TouchableOpacity>
+        ) : (
+          <View key={row.key} style={styles.row} accessible accessibilityLabel={a11yLabel}>
+            {content}
           </View>
-        </View>
-      ))}
+        );
+      })}
       {children}
       {footerLabel && onFooter ? (
         <TouchableOpacity style={styles.footer} onPress={onFooter} accessibilityRole="button">
@@ -132,6 +147,7 @@ const styles = StyleSheet.create({
   track: { flex: 1, height: 6, borderRadius: radius.full, backgroundColor: colors.surfaceSubtle, overflow: "hidden" },
   fill: { height: 6, borderRadius: radius.full, backgroundColor: colors.accent },
   detail: { ...typography.caption, color: colors.textMuted, minWidth: 64, textAlign: "right" },
+  detailAction: { color: colors.accent, fontWeight: "700" },
   footer: { flexDirection: "row", alignItems: "center", gap: spacing.xs, minHeight: 44 },
   footerText: { ...typography.caption, fontWeight: "700", color: colors.accent },
   change: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 44 },
