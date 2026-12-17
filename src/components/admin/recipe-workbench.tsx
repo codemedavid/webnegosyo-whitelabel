@@ -16,6 +16,16 @@ import {
 import { cn } from '@/lib/utils'
 import type { InventoryItem, RecipeComponent } from '@/types/database'
 
+/**
+ * The line under a dish's name. A dish set up per choice has no base
+ * ingredients to count, so it names the choices that carry the recipe.
+ */
+function coverageLabel(row: RecipeCoverageRow): string {
+  if (!row.hasRecipe) return 'No recipe yet'
+  if (row.ingredientCount === 0 && row.choiceRecipes) return `Recipe per choice: ${row.choiceRecipes.join(', ')}`
+  return `${row.ingredientCount} ingredient${row.ingredientCount === 1 ? '' : 's'}`
+}
+
 interface RecipeWorkbenchProps {
   tenantId: string
   tenantSlug: string
@@ -208,10 +218,13 @@ export function RecipeWorkbench({
                             row.hasRecipe ? 'text-muted-foreground' : 'text-destructive',
                           )}
                         >
-                          {row.hasRecipe
-                            ? `${row.ingredientCount} ingredient${row.ingredientCount === 1 ? '' : 's'}`
-                            : 'No recipe yet'}
+                          {coverageLabel(row)}
                         </span>
+                        {row.choicesWithoutRecipe && (
+                          <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
+                            {row.choicesWithoutRecipe.join(', ')} deduct{row.choicesWithoutRecipe.length === 1 ? 's' : ''} nothing
+                          </span>
+                        )}
                         {row.unrecipedOptionGroups && (
                           <span className="mt-0.5 block text-xs text-amber-700 dark:text-amber-400">
                             {row.unrecipedOptionGroups.join(', ')} picks deduct nothing
@@ -235,6 +248,16 @@ export function RecipeWorkbench({
                 <p className="text-sm text-muted-foreground">
                   What each version of this dish uses when it sells.
                 </p>
+                {selected.choicesWithoutRecipe && (
+                  <p
+                    data-testid="choices-without-recipe-hint"
+                    className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                  >
+                    {selected.choicesWithoutRecipe.join(', ')} {selected.choicesWithoutRecipe.length === 1 ? 'has' : 'have'} no
+                    ingredients yet, so selling {selected.choicesWithoutRecipe.length === 1 ? 'it' : 'them'} deducts nothing.
+                    Fill {selected.choicesWithoutRecipe.length === 1 ? 'it' : 'them'} in below.
+                  </p>
+                )}
                 {selected.unrecipedOptionGroups && (
                   <p
                     data-testid="unreciped-option-groups-hint"

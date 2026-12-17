@@ -22,9 +22,24 @@ import type { InventoryItem, MenuItem, ModifierGroup, Recipe, RecipeComponent } 
 export interface RecipeCoverageRow {
   menuItemId: string
   name: string
-  /** True only when a base recipe exists AND lists at least one ingredient. */
+  /**
+   * Every sale of the dish deducts something: its base recipe lists at least
+   * one ingredient, OR a choice in a required group (Size: 16 oz / 22 oz)
+   * carries its own recipe. See `dishRecipeCoverage`.
+   */
   hasRecipe: boolean
+  /** Ingredients on the BASE recipe; 0 for a dish set up per choice only. */
   ingredientCount: number
+  /**
+   * A dish with no base recipe whose ingredients are set per choice: the
+   * required choices that carry a recipe ("16 oz", "22 oz"). Absent otherwise.
+   */
+  choiceRecipes?: string[]
+  /**
+   * Required choices beside `choiceRecipes` with no recipe of their own: a
+   * sale of one of them deducts nothing. Absent when there is nothing to say.
+   */
+  choicesWithoutRecipe?: string[]
   /**
    * Groups on a TRACKED dish where the diner picks portions (flavours ×N,
    * add-ons) but no choice carries a recipe: those picks deduct nothing, so
@@ -43,9 +58,9 @@ export interface RecipeCoverageSummary {
 /**
  * How many ingredients each base recipe lists.
  *
- * Only `menu_item` recipes count towards a dish being set up, the same rule
- * auto-86 uses: a prep recipe belongs to an ingredient, and an addon recipe to
- * an option, so neither makes the dish itself depletable.
+ * Only `menu_item` recipes are counted here: a prep recipe belongs to an
+ * ingredient, and a choice's recipe is weighed by `dishRecipeCoverage`, which
+ * knows whether every sale has to pick that choice.
  */
 function countIngredientsPerDish(
   recipes: readonly Recipe[],
@@ -65,6 +80,83 @@ function countIngredientsPerDish(
     counts.set(menuItemId, (counts.get(menuItemId) ?? 0) + 1)
   }
   return counts
+}
+
+/**
+ * The choice (modifier option, legacy variation option or add-on) a recipe
+ * belongs to. Read from the column its `target_type` names, exactly as a sale
+ * matches it (`resolveConfiguredRecipeIds`): a recipe whose type and column
+ * disagree is never spent, so it must not make a dish look set up.
+ */
+export function recipeChoiceId(recipe: {
+  target_type: string
+  modifier_option_id?: string | null
+  addon_id?: string | null
+  variation_option_id?: string | null
+}): string | null {
+  if (recipe.target_type === 'modifier_option') return recipe.modifier_option_id ?? null
+  if (recipe.target_type === 'variation_option') return recipe.variation_option_id ?? null
+  if (recipe.target_type === 'addon') return recipe.addon_id ?? null
+  return null
+}
+
+/**
+ * Choice ids per dish whose recipe lists at least one ingredient. An empty
+ * choice recipe is a shell, exactly like an empty base recipe.
+ */
+export function stockedChoiceIdsByDish(
+  recipes: readonly Pick<Recipe, 'id' | 'target_type' | 'menu_item_id' | 'modifier_option_id' | 'addon_id' | 'variation_option_id'>[],
+  recipeIdsWithIngredients: ReadonlySet<string>,
+): Map<string, Set<string>> {
+  const byDish = new Map<string, Set<string>>()
+  for (const recipe of recipes) {
+    if (!recipe.menu_item_id || !recipeIdsWithIngredients.has(recipe.id)) continue
+    const choiceId = recipeChoiceId(recipe)
+    if (!choiceId) continue
+    const ids = byDish.get(recipe.menu_item_id) ?? new Set<string>()
+    ids.add(choiceId)
+    byDish.set(recipe.menu_item_id, ids)
+  }
+  return byDish
+}
+
+/** The option JSON of a dish: enough to tell its groups and which are required. */
+export type DishOptionSource = Pick<MenuItem, 'modifier_groups' | 'variation_types' | 'variations' | 'addons'>
+
+export interface DishChoiceCoverage {
+  /** Required choices whose own recipe lists an ingredient, menu order. */
+  withRecipe: string[]
+  /** Other choices of those same groups that deduct nothing when picked. */
+  withoutRecipe: string[]
+}
+
+/**
+ * Whether a dish is stocked through its REQUIRED choices.
+ *
+ * A sale spends the base recipe plus the recipe of every picked choice
+ * (`resolveLineRecipePortions`). Stores that size their drinks often leave
+ * the base empty and put the ingredients on each size, so every sale still
+ * deducts. Only a REQUIRED group counts: an optional add-on's recipe is spent
+ * only when someone adds it, so it never makes the dish itself tracked.
+ *
+ * A choice that is another dish (its recipe is spent) or counted by hand
+ * (simple stock) is not reported as missing.
+ */
+export function dishRecipeCoverage(
+  item: DishOptionSource,
+  stockedChoiceIds: ReadonlySet<string>,
+): DishChoiceCoverage {
+  const withRecipe: string[] = []
+  const withoutRecipe: string[] = []
+  for (const group of normalizeModifierGroups(item)) {
+    if (!(group.min_select > 0)) continue
+    if (!group.options.some((option) => stockedChoiceIds.has(option.id))) continue
+    for (const option of group.options) {
+      if (stockedChoiceIds.has(option.id)) withRecipe.push(option.name)
+      else if (!option.menu_item_id && option.stock_mode !== 'simple') withoutRecipe.push(option.name)
+    }
+  }
+  return { withRecipe, withoutRecipe }
 }
 
 /** Option ids that carry their own recipe, per dish. */
@@ -118,15 +210,24 @@ export function buildRecipeCoverage(
 ): RecipeCoverageRow[] {
   const counts = countIngredientsPerDish(recipes, components)
   const optionRecipes = optionRecipeIdsByDish(recipes)
+  const stockedChoices = stockedChoiceIdsByDish(
+    recipes,
+    new Set(components.map((component) => component.recipe_id)),
+  )
   const noOptionRecipes: ReadonlySet<string> = new Set()
 
   const rows = menuItems.map((item): RecipeCoverageRow => {
     const ingredientCount = counts.get(item.id) ?? 0
     // An empty recipe row is a shell that depletes nothing. Calling it
     // covered would report a dish as ready while it does nothing at all.
-    const hasRecipe = ingredientCount > 0
-    // Only a tracked dish gets the hint; an untracked one is already flagged.
-    const unrecipedOptionGroups = hasRecipe
+    const hasBaseRecipe = ingredientCount > 0
+    const choices = hasBaseRecipe
+      ? { withRecipe: [], withoutRecipe: [] }
+      : dishRecipeCoverage(item, stockedChoices.get(item.id) ?? noOptionRecipes)
+    const hasRecipe = hasBaseRecipe || choices.withRecipe.length > 0
+    // The portion hint speaks about the base recipe ("only this base recipe is
+    // used"), so only a dish with one gets it.
+    const unrecipedOptionGroups = hasBaseRecipe
       ? findUnrecipedPortionGroups(item, optionRecipes.get(item.id) ?? noOptionRecipes)
       : []
     return {
@@ -134,6 +235,10 @@ export function buildRecipeCoverage(
       name: item.name,
       hasRecipe,
       ingredientCount,
+      ...(choices.withRecipe.length > 0 ? { choiceRecipes: choices.withRecipe } : {}),
+      ...(choices.withRecipe.length > 0 && choices.withoutRecipe.length > 0
+        ? { choicesWithoutRecipe: choices.withoutRecipe }
+        : {}),
       ...(unrecipedOptionGroups.length > 0 ? { unrecipedOptionGroups } : {}),
     }
   })
