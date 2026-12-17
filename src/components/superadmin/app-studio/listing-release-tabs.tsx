@@ -1,12 +1,15 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Loader2 } from 'lucide-react'
+import { Loader2, Wand2 } from 'lucide-react'
 import { saveAppListingAction, saveAppReleaseAction } from '@/app/actions/app-studio'
 import { Panel, SectionHeader } from '@/components/superadmin/ui/primitives'
 import { APP_STATUSES, LISTING_CATEGORIES, PLAY_TRACKS, appListingInputSchema, appReleaseInputSchema, firstIssue } from '@/lib/app-studio/inputs'
 import type { AppStudioApp } from '@/lib/app-studio/service'
-import { BUTTON, Counter, Field, FIELD } from './studio-ui'
+import type { ListingTemplate } from '@/lib/app-store-listing/templates'
+import { cn } from '@/lib/utils'
+import { StoreFormsChecklist } from './store-forms-checklist'
+import { BUTTON, BUTTON_QUIET, Counter, Field, FIELD } from './studio-ui'
 
 interface TabProps {
   tenantId: string
@@ -36,11 +39,20 @@ function SaveRow({ label, onSave, saver, canEdit }: { label: string; onSave: () 
 
 const CATEGORY_LABEL: Record<(typeof LISTING_CATEGORIES)[number], string> = { food_and_drink: 'Food & Drink', shopping: 'Shopping', lifestyle: 'Lifestyle' }
 
-export function ListingTab({ tenantId, app, onSaved, canEdit }: TabProps) {
+export interface HostedUrls {
+  privacy: string
+  support: string
+  deleteAccount: string
+}
+
+type TextKey = 'subtitle' | 'playShortDescription' | 'promotionalText' | 'description' | 'keywords' | 'copyright' | 'reviewNotes'
+type UrlKey = 'supportUrl' | 'privacyUrl' | 'marketingUrl'
+
+export function ListingTab({ tenantId, app, onSaved, canEdit, template, hostedUrls }: TabProps & { template: ListingTemplate; hostedUrls: HostedUrls | null }) {
   const stored = appListingInputSchema.safeParse(app.listing ?? {})
   const [form, setForm] = useState(() => {
     const value = stored.success ? stored.data : appListingInputSchema.parse({})
-    return { ...value, supportUrl: value.supportUrl ?? '', privacyUrl: value.privacyUrl ?? '' }
+    return { ...value, supportUrl: value.supportUrl ?? '', privacyUrl: value.privacyUrl ?? '', marketingUrl: value.marketingUrl ?? '' }
   })
   const saver = useSaver()
   const patch = (next: Partial<typeof form>) => {
@@ -55,54 +67,76 @@ export function ListingTab({ tenantId, app, onSaved, canEdit }: TabProps) {
       const result = await saveAppListingAction(tenantId, parsed.data)
       if (!result.ok) return saver.setError(result.error)
       onSaved(result.data)
-      saver.setNotice('Saved. The next store submission uses it.')
+      saver.setNotice('Saved. Blank fields send the grey text.')
     })
   }
+  const blanks = (Object.keys(template) as TextKey[]).filter((key) => form[key].trim() === '')
+  const fillBlanks = () => patch(Object.fromEntries(blanks.map((key) => [key, template[key]])) as Partial<typeof form>)
 
-  const text = (key: 'subtitle' | 'promotionalText' | 'keywords', label: string, max: number, hint: string) => (
+  const text = (key: TextKey, label: string, max: number, hint: string, rows = 0) => (
     <Field label={label} htmlFor={key} hint={hint}>
-      <div className="relative">
-        <input id={key} className={FIELD} value={form[key]} disabled={!canEdit} onChange={(event) => patch({ [key]: event.target.value })} />
-        <span className="absolute right-3 top-2.5">
-          <Counter value={form[key]} max={max} />
-        </span>
-      </div>
+      {rows > 0 ? (
+        <>
+          <textarea id={key} rows={rows} className={FIELD} value={form[key]} placeholder={template[key]} disabled={!canEdit} onChange={(event) => patch({ [key]: event.target.value })} />
+          <div className="mt-1 text-right">
+            <Counter value={form[key] || template[key]} max={max} />
+          </div>
+        </>
+      ) : (
+        <div className="relative">
+          <input id={key} className={cn(FIELD, 'pr-20')} value={form[key]} placeholder={template[key]} disabled={!canEdit} onChange={(event) => patch({ [key]: event.target.value })} />
+          <span className="absolute right-3 top-2.5">
+            <Counter value={form[key] || template[key]} max={max} />
+          </span>
+        </div>
+      )}
+    </Field>
+  )
+  const link = (key: UrlKey, label: string, fallback: string | null, hint?: string) => (
+    <Field label={label} htmlFor={key} hint={hint}>
+      <input id={key} className={FIELD} value={form[key]} disabled={!canEdit} onChange={(event) => patch({ [key]: event.target.value })} placeholder={fallback ?? 'https://'} />
     </Field>
   )
 
   return (
-    <Panel>
-      <SectionHeader title="Store listing" subtitle="What the App Store and Google Play show about this app. Sent with the next submission." />
-      <div className="mt-5 space-y-4">
-        {text('subtitle', 'Subtitle', 30, 'Under the name on the App Store, e.g. “Order ahead, earn stamps”.')}
-        {text('promotionalText', 'Promotional text', 170, 'Top of the description; can change without a new build.')}
-        <Field label="Description" htmlFor="description" hint="What a customer gets: ordering, delivery, rewards. Plain text.">
-          <textarea id="description" rows={7} className={FIELD} value={form.description} disabled={!canEdit} onChange={(event) => patch({ description: event.target.value })} />
-          <div className="mt-1 text-right">
-            <Counter value={form.description} max={4000} />
+    <div className="space-y-4">
+      <Panel>
+        <SectionHeader
+          title="Store listing"
+          subtitle="What the App Store and Google Play show. Grey text is the template, written from this store’s menu and settings: leave a field blank to send it, or type your own."
+        />
+        <div className="mt-5 space-y-4">
+          {canEdit && blanks.length > 0 ? (
+            <button type="button" className={BUTTON_QUIET} onClick={fillBlanks}>
+              <Wand2 className="h-4 w-4" /> Copy the template into the {blanks.length} blank field{blanks.length === 1 ? '' : 's'} to edit
+            </button>
+          ) : null}
+          {text('subtitle', 'App Store subtitle', 30, 'Under the name on the App Store.')}
+          {text('playShortDescription', 'Google Play short description', 80, 'Under the name on Google Play.')}
+          {text('promotionalText', 'App Store promotional text', 170, 'Top of the description; can change without a new build.')}
+          {text('description', 'Description (both stores)', 4000, 'Plain text. No prices, ratings or promises the store can’t keep.', 9)}
+          {text('keywords', 'App Store keywords', 100, 'Comma-separated, no spaces. The app name is searched already.')}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {link('supportUrl', 'Support link', hostedUrls?.support ?? null, 'Blank = the store’s hosted help page.')}
+            {link('privacyUrl', 'Privacy policy link', hostedUrls?.privacy ?? null, 'Blank = the store’s hosted privacy page.')}
+            {link('marketingUrl', 'Marketing link (optional)', null, 'App Store only. Blank = none.')}
+            {text('copyright', 'Copyright', 200, 'App Store. Year + the business name.')}
           </div>
-        </Field>
-        {text('keywords', 'Keywords', 100, 'Comma-separated, for App Store search: coffee,milk tea,delivery.')}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Support link" htmlFor="support-url">
-            <input id="support-url" className={FIELD} value={form.supportUrl} disabled={!canEdit} onChange={(event) => patch({ supportUrl: event.target.value })} placeholder="https://" />
+          <Field label="Category" htmlFor="category">
+            <select id="category" className={FIELD} value={form.category} disabled={!canEdit} onChange={(event) => patch({ category: event.target.value as typeof form.category })}>
+              {LISTING_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {CATEGORY_LABEL[category]}
+                </option>
+              ))}
+            </select>
           </Field>
-          <Field label="Privacy policy link" htmlFor="privacy-url" hint="Both stores require one.">
-            <input id="privacy-url" className={FIELD} value={form.privacyUrl} disabled={!canEdit} onChange={(event) => patch({ privacyUrl: event.target.value })} placeholder="https://" />
-          </Field>
+          {text('reviewNotes', 'Notes for App Review', 4000, 'The review number and code go in Apple’s demo-account fields, never here.', 6)}
+          <SaveRow label="Save listing" onSave={save} saver={saver} canEdit={canEdit} />
         </div>
-        <Field label="Category" htmlFor="category">
-          <select id="category" className={FIELD} value={form.category} disabled={!canEdit} onChange={(event) => patch({ category: event.target.value as typeof form.category })}>
-            {LISTING_CATEGORIES.map((category) => (
-              <option key={category} value={category}>
-                {CATEGORY_LABEL[category]}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <SaveRow label="Save listing" onSave={save} saver={saver} canEdit={canEdit} />
-      </div>
-    </Panel>
+      </Panel>
+      <StoreFormsChecklist hostedUrls={hostedUrls} />
+    </div>
   )
 }
 

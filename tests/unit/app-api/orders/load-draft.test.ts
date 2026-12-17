@@ -56,6 +56,14 @@ describe('readDraftTenant', () => {
     expect((await readDraftTenant(client, TENANT))?.backend).toBe('convex')
   })
 
+  it("reads App Studio's alcohol corrections fresh, and none when the store has no app row", async () => {
+    const menu_rules = { alcohol: { itemIds: [DISH] } }
+    const withRules = await readDraftTenant(fakeSupabaseTables({ ...TABLES, tenant_apps: [{ tenant_id: TENANT, menu_rules }] }).client, TENANT)
+    expect(withRules?.menuRules.alcohol.itemIds).toEqual([DISH])
+    expect((await readDraftTenant(fakeSupabaseTables(TABLES).client, TENANT))?.menuRules.alcohol.itemIds).toEqual([])
+    await expect(readDraftTenant(fakeSupabaseTables({ ...TABLES, tenant_apps: [] }, { tenant_apps: 'down' }).client, TENANT)).rejects.toThrow()
+  })
+
   it('is null for an inactive or missing store, and throws on a failed read', async () => {
     expect(await readDraftTenant(fakeSupabaseTables({ tenants: [{ ...TABLES.tenants[0], is_active: false }] }).client, TENANT)).toBeNull()
     await expect(readDraftTenant(fakeSupabaseTables(TABLES, { tenants: 'down' }).client, TENANT)).rejects.toThrow()
@@ -103,6 +111,20 @@ describe('loadDraft', () => {
   ])('refuses %s', async (_label, outletId, error) => {
     const { client } = fakeSupabaseTables(TABLES)
     expect(await loadDraft(client, await tenantOf(), { lines: [LINE], outletId })).toEqual({ ok: false, error })
+  })
+
+  it('a linked drink is judged by its own category too (a beer section keeps it out of the app)', async () => {
+    const BAR = 'abababab-abab-4bab-8bab-abababababab'
+    const tables = {
+      ...TABLES,
+      menu_items: TABLES.menu_items.map((row) => (row.id === LINKED ? { ...row, category_id: BAR, name: 'House Draft' } : row)),
+      categories: [...TABLES.categories, { id: BAR, tenant_id: TENANT, name: 'Beers', is_active: true, default_addons: [] }],
+    }
+    const { client } = fakeSupabaseTables(tables)
+    const loaded = await loadDraft(client, await tenantOf({ multi_branch_enabled: false }), { lines: [LINE], outletId: null })
+    if (!loaded.ok) throw new Error('expected a draft')
+    expect(loaded.input.categories.map((category) => category.id).sort()).toEqual([BAR, CATEGORY].sort())
+    expect(draftToOrderLines(loaded.input).ok).toBe(false)
   })
 
   it('ignores the branch for a store without branches', async () => {

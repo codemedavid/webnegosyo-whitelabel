@@ -21,6 +21,7 @@ import {
   reviewPhoneSchema,
 } from '@/lib/app-studio/inputs'
 import { loadAppStudioStore } from '@/lib/app-studio/preview-input'
+import { appMenuRulesSchema } from '@/lib/app-store-listing/alcohol'
 import {
   AppStudioError,
   appStudioDb,
@@ -34,6 +35,7 @@ import {
   saveDraft,
   saveIdentity,
   saveListing,
+  saveMenuRules,
   saveRelease,
   type AppStudioApp,
   type AppStudioListRow,
@@ -161,6 +163,35 @@ export const saveAppReleaseAction = defineAction({
     const app = await saveRelease(db(), tenantIdOf(tenantId), parsed.data)
     refreshAppLookup(app.bundle_id, app.android_package)
     revalidatePath(LIST_PATH)
+    return app
+  }),
+})
+
+/**
+ * The app's alcohol corrections (the app never sells alcohol; detection is by
+ * name). Every id must be one of this store's dishes or sections; the app's
+ * catalog and order check read the new rules on the next lookup.
+ */
+export const saveAppMenuRulesAction = defineAction({
+  auth: { kind: 'superadmin', permission: 'customer_apps.edit' },
+  args: [anyArg, anyArg],
+  onRefusal: refusedResult,
+  handler: ({ args: [tenantId, input] }): Promise<AppStudioResult<AppStudioApp>> => run(async () => {
+    const id = tenantIdOf(tenantId)
+    const parsed = appMenuRulesSchema.strict().safeParse(input)
+    if (!parsed.success) throw new AppStudioError('Those menu choices could not be read. Reload the page and try again.')
+    const rules = parsed.data
+    const itemIds = [...new Set([...rules.alcohol.itemIds, ...rules.notAlcohol.itemIds])]
+    const categoryIds = [...new Set([...rules.alcohol.categoryIds, ...rules.notAlcohol.categoryIds])]
+    const [items, categories] = await Promise.all([
+      itemIds.length ? db().from('menu_items').select('id').eq('tenant_id', id).in('id', itemIds).limit(itemIds.length) : Promise.resolve({ data: [], error: null }),
+      categoryIds.length ? db().from('categories').select('id').eq('tenant_id', id).in('id', categoryIds).limit(categoryIds.length) : Promise.resolve({ data: [], error: null }),
+    ])
+    if (items.error || categories.error) throw new Error(items.error?.message ?? categories.error?.message)
+    if ((items.data?.length ?? 0) !== itemIds.length || (categories.data?.length ?? 0) !== categoryIds.length)
+      throw new AppStudioError('A dish or section is no longer on this store\'s menu. Reload the page and try again.')
+    const app = await saveMenuRules(db(), id, rules)
+    refreshAppLookup(app.bundle_id, app.android_package)
     return app
   }),
 })

@@ -305,3 +305,24 @@ describe('draftToOrderLines — the dish itself', () => {
     expect(expectLines(input({ lines: [{ itemId: 'latte', quantity: 1, selections }] }))[0].option_ids).toEqual(['tall'])
   })
 })
+
+describe('draftToOrderLines — alcohol is never sold in the app', () => {
+  const beer = createTestMenuItem({ id: 'beer', category_id: 'cat-1', name: 'San Mig Light', price: 90 })
+
+  it('refuses a beer like a dish gone from the menu', () => {
+    const draft = input({ items: [latte, beer], lines: [{ itemId: 'beer', quantity: 1, selections: {} }] })
+    const goneFromMenu = expectRefusal(input({ lines: [{ itemId: 'nope', quantity: 1, selections: {} }] }))
+    expect(expectRefusal(draft)).toBe(goneFromMenu)
+  })
+
+  it('sells it once App Studio marks it "not alcohol"', () => {
+    const menuRules = { notAlcohol: { categoryIds: [], itemIds: ['beer'] }, alcohol: { categoryIds: [], itemIds: [] } }
+    const draft = input({ items: [latte, beer], lines: [{ itemId: 'beer', quantity: 1, selections: {} }], menuRules })
+    expect(expectLines(draft)).toHaveLength(1)
+  })
+
+  it('refuses a dish App Studio marked as alcohol', () => {
+    const menuRules = { notAlcohol: { categoryIds: [], itemIds: [] }, alcohol: { categoryIds: [], itemIds: ['latte'] } }
+    expect(draftToOrderLines(input({ menuRules })).ok).toBe(false)
+  })
+})

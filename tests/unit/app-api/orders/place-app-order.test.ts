@@ -1,3 +1,4 @@
+import { NO_MENU_RULES } from '@/lib/app-store-listing/alcohol'
 import { appOrderDetailSchema } from '@/lib/app-contract'
 import {
   KEY_CONFLICT,
@@ -31,7 +32,7 @@ const DISH_ROW = {
 } as unknown as MenuItem
 
 function tenant(backend: OrderBackend = 'platform'): DraftTenant {
-  return { id: TENANT, row: { id: TENANT }, backend, isLalamove: false, isMultiBranch: false, modifierGroupsEnabled: false }
+  return { id: TENANT, row: { id: TENANT }, backend, isLalamove: false, isMultiBranch: false, modifierGroupsEnabled: false, menuRules: NO_MENU_RULES }
 }
 
 type TestDeps = Omit<PlaceAppOrderDeps, 'index'> & { index: Record<string, jest.Mock> }

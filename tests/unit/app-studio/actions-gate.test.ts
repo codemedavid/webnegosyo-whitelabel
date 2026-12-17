@@ -21,6 +21,7 @@ const CALLS: [string, unknown[], string][] = [
   ['createAppStudioAppAction', [TENANT], 'customer_apps.edit'],
   ['saveAppIdentityAction', [TENANT, {}], 'customer_apps.edit'],
   ['saveAppListingAction', [TENANT, {}], 'customer_apps.edit'],
+  ['saveAppMenuRulesAction', [TENANT, {}], 'customer_apps.edit'],
   ['saveAppReleaseAction', [TENANT, {}], 'customer_apps.edit'],
   ['issueAppReviewCodeAction', [TENANT, '+639171234567'], 'customer_apps.edit'],
   ['clearAppReviewCodeAction', [TENANT], 'customer_apps.edit'],

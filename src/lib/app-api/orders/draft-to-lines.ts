@@ -13,6 +13,8 @@ import {
 } from '@/lib/outlets/outlet-menu-overrides'
 import type { Category, MenuItem, ModifierGroup, ModifierOption } from '@/lib/app-api/store-types'
 import { appModifierGroups, groupSelectLimits, linkedItemsAtBranch, modifierGroupsFor } from '../item-modifier-groups'
+import { withoutAlcohol } from '../project-catalog'
+import type { AppMenuRules } from '@/lib/app-store-listing/alcohol'
 
 /**
  * The app's order draft (ids only) → the order lines `createOrderAction` /
@@ -48,6 +50,8 @@ export interface DraftLinesInput {
   tenant: Record<string, unknown>
   branchIndex: OutletMenuIndex
   outletId: string | null
+  /** App Studio's corrections to the alcohol filter; alcohol is never sold in the app. */
+  menuRules?: AppMenuRules
 }
 
 export type DraftLinesResult = { ok: true; lines: CartLineOrderItem[] } | { ok: false; error: string }
@@ -148,7 +152,10 @@ function resolveDish(input: DraftLinesInput, itemId: string, activeCategories: R
   return { ok: true as const, dish, category }
 }
 
-export function draftToOrderLines(input: DraftLinesInput): DraftLinesResult {
+export function draftToOrderLines(rawInput: DraftLinesInput): DraftLinesResult {
+  // Alcohol is not sold in the store apps (rated 4+): a dish or linked option the catalog hid reads as gone.
+  const allowed = withoutAlcohol([...rawInput.menuItems.values()], rawInput.categories, rawInput.menuRules)
+  const input: DraftLinesInput = { ...rawInput, menuItems: new Map(allowed.map((item) => [item.id, item])) }
   const activeCategories = new Map(input.categories.filter((category) => category.is_active).map((category) => [category.id, category]))
   const lines: CartLineOrderItem[] = []
   for (const line of input.lines) {

@@ -94,7 +94,7 @@ describe('App Studio service', () => {
 
   it('an update that touched no row is an error, never "saved"', async () => {
     const db = fakeDb({ tenant_apps: [] })
-    await expect((await service()).saveListing(db, TENANT, { subtitle: '', promotionalText: '', description: '', keywords: '', supportUrl: null, privacyUrl: null, category: 'food_and_drink' })).rejects.toThrow('no longer exists')
+    await expect((await service()).saveListing(db, TENANT, { subtitle: '', promotionalText: '', description: '', keywords: '', supportUrl: null, privacyUrl: null, category: 'food_and_drink', playShortDescription: '', marketingUrl: null, copyright: '', reviewNotes: '' })).rejects.toThrow('no longer exists')
   })
 
   it('stores only the hash of the review code it hands back', async () => {

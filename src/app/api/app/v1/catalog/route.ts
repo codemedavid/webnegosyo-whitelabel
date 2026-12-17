@@ -52,6 +52,7 @@ export const GET = defineRoute({
     paymentMethods,
     pairs,
     questions,
+    menuRules: app.menuRules,
   })
   return appCachedOk(request, catalog, 120)
 }),

@@ -10,11 +10,14 @@ import { Panel, SectionHeader } from '@/components/superadmin/ui/primitives'
 import { APP_CORNER_STYLES, APP_FONT_KEYS, type AppCatalog, type AppConfig } from '@/lib/app-contract'
 import { previewConfig, sameDraft, type AppStudioDraft } from '@/lib/app-studio/home-draft'
 import type { AppStudioApp } from '@/lib/app-studio/service'
+import type { CategoryEntry, MenuEntry } from '@/lib/app-store-listing/alcohol'
+import type { ListingTemplate } from '@/lib/app-store-listing/templates'
 import { cn } from '@/lib/utils'
 import { BuildsTab } from './builds-tab'
 import { HomeTab } from './home-tab'
 import { IdentityTab } from './identity-tab'
-import { ListingTab, ReleaseTab } from './listing-release-tabs'
+import { ListingTab, ReleaseTab, type HostedUrls } from './listing-release-tabs'
+import { MenuTab } from './menu-tab'
 import { PhonePreview, type PreviewAudience } from './phone-preview'
 import { BUTTON, BUTTON_QUIET, Field, FIELD, STATUS_STYLE } from './studio-ui'
 
@@ -22,6 +25,7 @@ const TABS = [
   { id: 'identity', label: 'Identity' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'home', label: 'Home' },
+  { id: 'menu', label: 'Menu' },
   { id: 'listing', label: 'Store listing' },
   { id: 'release', label: 'Release' },
   { id: 'builds', label: 'Builds' },
@@ -49,12 +53,18 @@ export interface AppStudioEditorProps {
   publishedAt: string | null
   base: AppConfig
   catalog: Pick<AppCatalog, 'categories' | 'items'>
+  /** The menu before the alcohol filter (Menu tab). */
+  menu: { items: MenuEntry[]; categories: CategoryEntry[] }
+  /** What each blank listing field sends (Store listing tab). */
+  listingTemplate: ListingTemplate
+  /** The store's hosted privacy / support / deletion pages; null without a platform address. */
+  hostedUrls: HostedUrls | null
 }
 
 type SaveState = 'saved' | 'saving' | 'unsaved' | 'error'
 
 export function AppStudioEditor(props: AppStudioEditorProps) {
-  const { tenantId, storeName, storeSlug, logoUrl, base, catalog } = props
+  const { tenantId, storeName, storeSlug, logoUrl, base, catalog, menu, listingTemplate, hostedUrls } = props
   const router = useRouter()
   const canEdit = usePlatformAccess().can('customer_apps.edit')
   const [tab, setTab] = useState<TabId>('home')
@@ -222,7 +232,8 @@ export function AppStudioEditor(props: AppStudioEditorProps) {
               onSelectBlock={setSelectedBlockId}
             />
           ) : null}
-          {tab === 'listing' ? <ListingTab tenantId={tenantId} app={app} onSaved={setApp} canEdit={canEdit} /> : null}
+          {tab === 'menu' ? <MenuTab tenantId={tenantId} app={app} menu={menu} onSaved={setApp} canEdit={canEdit} /> : null}
+          {tab === 'listing' ? <ListingTab tenantId={tenantId} app={app} onSaved={setApp} canEdit={canEdit} template={listingTemplate} hostedUrls={hostedUrls} /> : null}
           {tab === 'release' ? <ReleaseTab tenantId={tenantId} app={app} onSaved={setApp} canEdit={canEdit} /> : null}
           {tab === 'builds' ? <BuildsTab tenantId={tenantId} canEdit={canEdit} /> : null}
         </div>

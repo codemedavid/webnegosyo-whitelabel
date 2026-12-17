@@ -7,7 +7,7 @@ Every API route and server action that is declared through `defineRoute` / `defi
 which inputs it validates. Entry points that still check access by hand are listed in
 `tests/unit/guardrails/entry-point-exceptions.json`; that list can only shrink.
 
-## Declared entry points (50)
+## Declared entry points (51)
 
 | Entry | Who may call | Store | Branch | Rate limit | Validates |
 |---|---|---|---|---|---|
@@ -19,6 +19,7 @@ which inputs it validates. Entry points that still check access by hand are list
 | saveAppIdentityAction (src/app/actions/app-studio.ts) | console: `customer_apps.edit` | — | — | not stated | args |
 | saveAppListingAction (src/app/actions/app-studio.ts) | console: `customer_apps.edit` | — | — | not stated | args |
 | saveAppReleaseAction (src/app/actions/app-studio.ts) | console: `customer_apps.edit` | — | — | not stated | args |
+| saveAppMenuRulesAction (src/app/actions/app-studio.ts) | console: `customer_apps.edit` | — | — | not stated | args |
 | issueAppReviewCodeAction (src/app/actions/app-studio.ts) | console: `customer_apps.edit` | — | — | not stated | args |
 | clearAppReviewCodeAction (src/app/actions/app-studio.ts) | console: `customer_apps.edit` | — | — | not stated | args |
 | saveAppDraftAction (src/app/actions/app-studio.ts) | console: `customer_apps.edit` | — | — | not stated | args |

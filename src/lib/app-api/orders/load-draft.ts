@@ -7,6 +7,7 @@ import { isMultiBranchEnabled } from '@/lib/outlets/multi-branch-flag'
 import { OUTLET_MENU_OVERRIDE_SELECT } from '@/lib/outlets/outlet-menu-repository'
 import { buildOutletMenuIndex, type OutletMenuOverrideRow } from '@/lib/outlets/outlet-menu-overrides'
 import type { Category, MenuItem } from '@/lib/app-api/store-types'
+import { readMenuRules, type AppMenuRules } from '@/lib/app-store-listing/alcohol'
 import { linkedItemIdsForDraft, type DraftLinesInput } from './draft-to-lines'
 
 /**
@@ -42,6 +43,8 @@ export interface DraftTenant {
   isLalamove: boolean
   isMultiBranch: boolean
   modifierGroupsEnabled: boolean
+  /** App Studio's corrections to the alcohol filter (alcohol is never sold in the app). */
+  menuRules: AppMenuRules
 }
 
 export interface DraftOutlet {
@@ -62,8 +65,12 @@ const failed = (detail: string) => new AppReadError('the menu for this order', d
 
 /** The store's row for the order path; null when it is gone or switched off. */
 export async function readDraftTenant(db: SupabaseClient, tenantId: string): Promise<DraftTenant | null> {
-  const { data, error } = await db.from('tenants').select(DRAFT_TENANT_COLUMNS).eq('id', tenantId).maybeSingle()
+  const [{ data, error }, rules] = await Promise.all([
+    db.from('tenants').select(DRAFT_TENANT_COLUMNS).eq('id', tenantId).maybeSingle(),
+    db.from('tenant_apps').select('menu_rules').eq('tenant_id', tenantId).maybeSingle(),
+  ])
   if (error) throw failed(error.message)
+  if (rules.error) throw failed(rules.error.message)
   const row = data as Record<string, unknown> | null
   if (!row || row.is_active !== true) return null
   return {
@@ -73,6 +80,7 @@ export async function readDraftTenant(db: SupabaseClient, tenantId: string): Pro
     isLalamove: row.lalamove_enabled === true,
     isMultiBranch: isMultiBranchEnabled(row as { multi_branch_enabled?: boolean | null }),
     modifierGroupsEnabled: row.modifier_groups_enabled === true,
+    menuRules: readMenuRules((rules.data as { menu_rules?: unknown } | null)?.menu_rules),
   }
 }
 
@@ -138,6 +146,9 @@ export async function loadDraft(db: SupabaseClient, tenant: DraftTenant, request
     readItems(db, tenant.id, linkedIds),
     readOverrides(db, tenant.id, branch.outlet, [...loaded, ...linkedIds]),
   ])
+  // The linked dishes' categories too: a linked beer is kept out of the app by its category's name as well.
+  const known = new Set(categories.map((category) => category.id))
+  const linkedCategories = await readCategories(db, tenant.id, linked.filter((item) => !known.has(item.category_id)))
 
   return {
     ok: true,
@@ -145,10 +156,11 @@ export async function loadDraft(db: SupabaseClient, tenant: DraftTenant, request
     input: {
       lines: request.lines,
       menuItems: new Map([...dishes, ...linked].map((item) => [item.id, item])),
-      categories,
+      categories: [...categories, ...linkedCategories],
       tenant: tenant.row,
       branchIndex: buildOutletMenuIndex(overrides),
       outletId: branch.outlet?.id ?? null,
+      menuRules: tenant.menuRules,
     },
   }
 }

@@ -59,6 +59,22 @@ describe('projectAppCatalog', () => {
     expect(catalog.items[0]).toMatchObject({ isAvailable: false, imageUrl: null })
   })
 
+  it('leaves alcohol out (store apps are rated 4+), with App Studio corrections', async () => {
+    const projectAppCatalog = await load()
+    const menuItems = [
+      createTestMenuItem({ id: 'latte', category_id: 'cat-1', name: 'Latte' }),
+      createTestMenuItem({ id: 'beer', category_id: 'cat-1', name: 'Red Horse 500ml' }),
+      createTestMenuItem({ id: 'fish', category_id: 'cat-1', name: 'Beer-battered Fish' }),
+      createTestMenuItem({ id: 'punch', category_id: 'cat-1', name: 'House Punch' }),
+      createTestMenuItem({ id: 'special', category_id: 'bar', name: 'House Special' }),
+    ]
+    const categories = [category(), category({ id: 'bar', name: 'Cocktails' })]
+    expect(projectAppCatalog(base({ menuItems, categories })).items.map((item) => item.id)).toEqual(['latte', 'fish', 'punch'])
+    const menuRules = { notAlcohol: { categoryIds: ['bar'], itemIds: [] }, alcohol: { categoryIds: [], itemIds: ['punch'] } }
+    const corrected = projectAppCatalog(base({ menuItems, categories, menuRules }))
+    expect(corrected.items.map((item) => item.id)).toEqual(['latte', 'fish', 'special'])
+  })
+
   it('omits categories with no dishes and items of inactive categories', async () => {
     const projectAppCatalog = await load()
     const catalog = projectAppCatalog(base({ categories: [category(), category({ id: 'empty', name: 'Empty' })] }))

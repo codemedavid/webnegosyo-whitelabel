@@ -9793,6 +9793,7 @@ export type Database = {
           latest_version_android: string | null
           latest_version_ios: string | null
           listing: Json
+          menu_rules: Json
           min_version_android: string | null
           min_version_ios: string | null
           play_store_url: string | null
@@ -9817,6 +9818,7 @@ export type Database = {
           latest_version_android?: string | null
           latest_version_ios?: string | null
           listing?: Json
+          menu_rules?: Json
           min_version_android?: string | null
           min_version_ios?: string | null
           play_store_url?: string | null
@@ -9841,6 +9843,7 @@ export type Database = {
           latest_version_android?: string | null
           latest_version_ios?: string | null
           listing?: Json
+          menu_rules?: Json
           min_version_android?: string | null
           min_version_ios?: string | null
           play_store_url?: string | null

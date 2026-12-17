@@ -1,3 +1,4 @@
+import { NO_MENU_RULES } from '@/lib/app-store-listing/alcohol'
 import { appVoucherPreviewSchema } from '@/lib/app-contract'
 import { CODE_NOT_VALID, DELIVERY_CODE_LATER, previewAppVoucher, type VoucherPreviewDeps } from '@/lib/app-api/orders/voucher-preview'
 import type { DraftTenant } from '@/lib/app-api/orders/load-draft'
@@ -7,7 +8,7 @@ import { CUSTOMER, DELIVERY_TYPE, DISH, LARGE, PICKUP_TYPE, SIZE_GROUP, TENANT, 
 
 jest.mock('server-only', () => ({}))
 
-const TENANT_ROW: DraftTenant = { id: TENANT, row: { id: TENANT }, backend: 'platform', isLalamove: false, isMultiBranch: false, modifierGroupsEnabled: false }
+const TENANT_ROW: DraftTenant = { id: TENANT, row: { id: TENANT }, backend: 'platform', isLalamove: false, isMultiBranch: false, modifierGroupsEnabled: false, menuRules: NO_MENU_RULES }
 const DISH_ROW = {
   id: DISH,
   tenant_id: TENANT,

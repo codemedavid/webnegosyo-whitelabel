@@ -1,4 +1,5 @@
 import 'server-only'
+import type { AppMenuRules } from '@/lib/app-store-listing/alcohol'
 import { randomInt } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { createLoyaltyClaimCrypto } from '@/lib/loyalty/claim-crypto'
@@ -40,7 +41,7 @@ export class AppStudioError extends Error {
 const MAX_DRAFT_BYTES = 64 * 1024
 
 const APP_COLUMNS =
-  'tenant_id, display_name, bundle_id, android_package, store_account, asc_app_id, play_track, listing, icon_url, splash_url, splash_background, status, min_version_ios, latest_version_ios, min_version_android, latest_version_android, app_store_url, play_store_url, created_at, updated_at, review_phone_e164, review_code_hash'
+  'tenant_id, display_name, bundle_id, android_package, store_account, asc_app_id, play_track, listing, icon_url, splash_url, splash_background, status, min_version_ios, latest_version_ios, min_version_android, latest_version_android, app_store_url, play_store_url, created_at, updated_at, review_phone_e164, review_code_hash, menu_rules'
 
 export type AppStudioApp = Omit<AppRow, 'review_code_hash'> & { hasReviewCode: boolean }
 
@@ -170,6 +171,11 @@ export async function saveIdentity(db: Db, tenantId: string, input: AppIdentityI
 
 export function saveListing(db: Db, tenantId: string, input: AppListingInput): Promise<AppStudioApp> {
   return updateApp(db, tenantId, { listing: input as unknown as Json }, 'save the store listing')
+}
+
+/** App Studio's corrections to the app's alcohol filter (already parsed). */
+export function saveMenuRules(db: Db, tenantId: string, rules: AppMenuRules): Promise<AppStudioApp> {
+  return updateApp(db, tenantId, { menu_rules: rules as unknown as Json }, 'save the app menu')
 }
 
 export function saveRelease(db: Db, tenantId: string, input: AppReleaseInput): Promise<AppStudioApp> {

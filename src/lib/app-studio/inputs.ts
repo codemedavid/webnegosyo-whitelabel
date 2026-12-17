@@ -59,6 +59,11 @@ export const appListingInputSchema = z.object({
   supportUrl: optionalHttps.default(null),
   privacyUrl: optionalHttps.default(null),
   category: z.enum(LISTING_CATEGORIES).default('food_and_drink'),
+  // Added 2026-11-13 (store-listing autofill). Blank = the template's text at send time.
+  playShortDescription: z.string().trim().max(80, 'At most 80 characters').default(''),
+  marketingUrl: optionalHttps.default(null),
+  copyright: z.string().trim().max(200, 'At most 200 characters').default(''),
+  reviewNotes: z.string().trim().max(4000, 'At most 4,000 characters').default(''),
 })
 
 export type AppListingInput = z.infer<typeof appListingInputSchema>

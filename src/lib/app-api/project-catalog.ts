@@ -16,6 +16,7 @@ import {
   type AppOutlet,
   type AppPaymentMethod,
 } from '@/lib/app-contract'
+import { alcoholItemIds, NO_MENU_RULES, type AppMenuRules } from '@/lib/app-store-listing/alcohol'
 import { getEffectiveItemPrice } from '@/lib/cart-utils'
 import { ANSWER_KEYS_THE_SERVER_CANNOT_SEE } from '@/lib/checkout/required-answers'
 import { questionRole } from '@/lib/checkout/question-roles'
@@ -75,6 +76,22 @@ export interface AppCatalogInput {
   pairs: readonly ComplementaryPairRow[]
   /** The store's checkout questions (every order type); none = the app asks nothing extra. */
   questions?: readonly CheckoutQuestionRow[]
+  /** App Studio's corrections to the alcohol filter (alcohol is never in the app); absent = none. */
+  menuRules?: AppMenuRules
+}
+
+/** The menu without alcohol: the store apps are rated 4+ (owner, 2026-11-13). Linked options lose it too. */
+export function withoutAlcohol<T extends Pick<MenuItem, 'id' | 'name' | 'category_id'>>(
+  items: readonly T[],
+  categories: readonly Pick<Category, 'id' | 'name'>[],
+  rules: AppMenuRules = NO_MENU_RULES,
+): T[] {
+  const hidden = alcoholItemIds(
+    items.map((item) => ({ id: item.id, name: item.name, categoryId: item.category_id })),
+    categories,
+    rules,
+  )
+  return hidden.size === 0 ? [...items] : items.filter((item) => !hidden.has(item.id))
 }
 
 const BADGE_MAX = 24
@@ -263,15 +280,16 @@ function versionOf(content: Omit<AppCatalog, 'version'>): string {
 
 export function projectAppCatalog(input: AppCatalogInput): AppCatalog {
   const categoriesById = new Map(input.categories.filter((c) => c.is_active).map((c) => [c.id, c]))
+  const menuItems = withoutAlcohol(input.menuItems, input.categories, input.menuRules)
   // Presell dishes need a date picked from their allocation, which the app can't do yet.
-  const sellable = input.menuItems.filter((item) => categoriesById.has(item.category_id) && item.presell_enabled !== true)
+  const sellable = menuItems.filter((item) => categoriesById.has(item.category_id) && item.presell_enabled !== true)
   const branchIndex = buildOutletMenuIndex(input.outletOverrides)
   const branchMenu = resolveMenuForOutlet(sellable, branchIndex, input.outletId)
 
   // Linked options take the branch's price and availability too (an unlisted dish resolves as unavailable).
   const linked = linkedItemsAtBranch(
     branchMenu.map((item) => modifierGroupsFor(item, categoriesById.get(item.category_id), input.tenant)),
-    input.menuItems,
+    menuItems,
     branchIndex,
     input.outletId,
   )
