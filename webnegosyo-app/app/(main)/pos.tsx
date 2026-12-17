@@ -556,49 +556,63 @@ export default function PosScreen() {
   // ── The two halves of the register, composed once and then arranged ──
   // Both layouts render exactly these pieces; only where they sit changes.
 
+  // A phone, or a tablet too narrow for a chat column: the chat sits above the grid.
+  const chatAbove = chatForSale !== null && layout.chatWidth === 0;
+
+  const searchRow = (
+    <View style={styles.searchRow}>
+      <Icon name="search" size={18} color={colors.textTertiary} />
+      <TextInput
+        ref={searchInputRef}
+        style={styles.search}
+        placeholder="Search products"
+        placeholderTextColor={colors.textTertiary}
+        value={search}
+        onChangeText={setSearch}
+        returnKeyType="search"
+        autoCorrect={false}
+      />
+      {search.length > 0 && (
+        <TouchableOpacity
+          onPress={() => setSearch("")}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Clear search"
+        >
+          <Icon name="close" size={14} color={colors.textSecondary} />
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+
+  // Ringing up for a chat on a phone, the chat above already says what this
+  // screen is: the big title, its actions and the offline-pack line give their
+  // room to the menu, and the search sits on its own.
   const productHeader = (
     <>
-      <ScreenHeader
-        title="POS"
-        subtitle={`${visibleItems.length} ${visibleItems.length === 1 ? "product" : "products"}`}
-        ignoreTopInset
-        style={styles.header}
-        actions={
-          <>
-            <PayOutButton />
-            <SubScreenLinks parent="pos" variant="actions" />
-          </>
-        }
-      >
-        <View style={styles.searchRow}>
-          <Icon name="search" size={18} color={colors.textTertiary} />
-          <TextInput
-            ref={searchInputRef}
-            style={styles.search}
-            placeholder="Search products"
-            placeholderTextColor={colors.textTertiary}
-            value={search}
-            onChangeText={setSearch}
-            returnKeyType="search"
-            autoCorrect={false}
-          />
-          {search.length > 0 && (
-            <TouchableOpacity
-              onPress={() => setSearch("")}
-              hitSlop={10}
-              accessibilityRole="button"
-              accessibilityLabel="Clear search"
-            >
-              <Icon name="close" size={14} color={colors.textSecondary} />
-            </TouchableOpacity>
-          )}
-        </View>
-      </ScreenHeader>
+      {chatAbove ? (
+        <View style={styles.compactSearch}>{searchRow}</View>
+      ) : (
+        <ScreenHeader
+          title="POS"
+          subtitle={`${visibleItems.length} ${visibleItems.length === 1 ? "product" : "products"}`}
+          ignoreTopInset
+          style={styles.header}
+          actions={
+            <>
+              <PayOutButton />
+              <SubScreenLinks parent="pos" variant="actions" />
+            </>
+          }
+        >
+          {searchRow}
+        </ScreenHeader>
+      )}
 
       {/* Whether this device can sell without internet, and the button that makes it so. */}
-      <OfflineReadyStatus />
+      {chatAbove ? null : <OfflineReadyStatus />}
       {/* "Ordering for Ana C." while a sale is being rung up for a Messenger chat. */}
-      <ChatOrderBanner style={styles.chatBanner} dishes={chatDishes} onPickDish={pickChatDish} />
+      <ChatOrderBanner style={styles.chatBanner} dishes={chatDishes} onPickDish={pickChatDish} besideChat={chatAbove} />
     </>
   );
 
@@ -637,17 +651,6 @@ export default function PosScreen() {
       })}
     </ScrollView>
   );
-
-  // A phone, or a tablet too narrow for a chat column: the chat sits above the grid.
-  const chatAbove = chatForSale && layout.chatWidth === 0 ? (
-    <ChatSplitPane
-      variant="split"
-      sessionId={chatForSale.sessionId}
-      name={chatForSale.name}
-      windowHeight={windowSize.height}
-      topInset={edit ? 0 : topInset}
-    />
-  ) : null;
 
   const productColumn = (
     <>
@@ -768,6 +771,20 @@ export default function PosScreen() {
       <Text style={styles.stockWarningText}>{stockWarning}</Text>
     </View>
   ) : null;
+
+  // A phone, or a tablet too narrow for a chat column: the chat sits above the
+  // grid and the two share the height between the app bar and the sale sheet.
+  const menuArea = chatForSale && chatAbove ? (
+    <ChatSplitPane
+      variant="split"
+      sessionId={chatForSale.sessionId}
+      name={chatForSale.name}
+      topInset={edit ? 0 : topInset}
+      below={productColumn}
+    />
+  ) : (
+    productColumn
+  );
 
   const sale = (
     <CartSheet
@@ -908,14 +925,12 @@ export default function PosScreen() {
                 variant="column"
                 sessionId={chatForSale.sessionId}
                 name={chatForSale.name}
-                windowHeight={windowSize.height}
                 topInset={topInset}
               />
             </View>
           ) : null}
           <View style={styles.gridColumn}>
-            {chatAbove}
-            {productColumn}
+            {menuArea}
             {backdrop}
             {incomingSheet}
           </View>
@@ -926,8 +941,7 @@ export default function PosScreen() {
         </View>
       ) : (
         <>
-          {chatAbove}
-          {productColumn}
+          {menuArea}
           {backdrop}
           {incomingSheet}
           {stockBanner}
@@ -1026,6 +1040,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   header: { paddingBottom: spacing.sm },
+  compactSearch: { paddingHorizontal: spacing.xl, paddingTop: spacing.sm },
   editBanner: {
     flexDirection: "row",
     alignItems: "center",

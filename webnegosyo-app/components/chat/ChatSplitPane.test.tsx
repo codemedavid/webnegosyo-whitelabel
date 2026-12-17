@@ -4,6 +4,7 @@
  * much chat shows, and a tap on a line copies details onto the SAME sale.
  */
 import React from "react";
+import { Text } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { ChatSplitPane } from "./ChatSplitPane";
 import { usePosCartStore } from "../../stores/pos-cart-store";
@@ -39,7 +40,15 @@ beforeEach(() => {
 });
 
 const pane = (variant: "split" | "column" = "split") =>
-  render(<ChatSplitPane variant={variant} sessionId={SESSION} name="Ana C." windowHeight={844} topInset={0} />);
+  render(
+    <ChatSplitPane
+      variant={variant}
+      sessionId={SESSION}
+      name="Ana C."
+      topInset={0}
+      below={<Text>Register menu</Text>}
+    />,
+  );
 
 describe("ChatSplitPane", () => {
   it("shows what the customer wrote above the register, and keeps it fresh", () => {
@@ -58,6 +67,22 @@ describe("ChatSplitPane", () => {
     expect(screen.getByText("pickup po 6pm")).toBeTruthy();
     fireEvent.press(screen.getByText("More chat"));
     expect(screen.getByText("pa order po 2 chicken inasal")).toBeTruthy();
+  });
+
+  it("More menu peeks at what people said, not the bot's summaries", () => {
+    pane();
+    fireEvent.press(screen.getByText("More menu"));
+    expect(screen.queryByText("Bot · Sent the menu")).toBeNull();
+    expect(screen.getByText("0917 123 4567")).toBeTruthy();
+    expect(screen.getByText("pickup po 6pm")).toBeTruthy();
+  });
+
+  it("keeps the register's menu on screen below the chat at every size", () => {
+    pane();
+    for (const size of ["More chat", "Half", "More menu"]) {
+      fireEvent.press(screen.getByText(size));
+      expect(screen.getByText("Register menu")).toBeTruthy();
+    }
   });
 
   it("copies the customer's number onto the same sale from a tap", () => {

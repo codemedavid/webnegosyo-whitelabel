@@ -20,6 +20,12 @@ interface ChatOrderBannerProps {
   dishes?: readonly DishName[];
   /** Add a dish the customer typed (the register opens its choices when it has any). */
   onPickDish?: (dishId: string, quantity: number) => void;
+  /**
+   * The chat is already on screen above the register (phone split): the
+   * pane names the customer and opens the chat, so the banner keeps only one
+   * slim line, "Found in chat" and the note.
+   */
+  besideChat?: boolean;
 }
 
 const FILLED: Record<ChatFillTarget, string> = {
@@ -72,6 +78,7 @@ function ChatOrderBannerBody({
   style,
   dishes,
   onPickDish,
+  besideChat = false,
   chat,
 }: ChatOrderBannerProps & { chat: PosChatOrder }) {
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -98,28 +105,39 @@ function ChatOrderBannerBody({
   const cancel = () => usePosCartStore.getState().setChat(null);
 
   return (
-    <View style={[styles.banner, style]} accessibilityLabel={`Ordering for ${chat.name}, from Messenger`}>
-      <View style={styles.row}>
-        <View style={styles.copy}>
-          <Text style={styles.title} numberOfLines={1}>
-            Ordering for {chat.name}
+    <View style={[styles.banner, besideChat && styles.bannerSlim, style]} accessibilityLabel={`Ordering for ${chat.name}, from Messenger`}>
+      {besideChat ? (
+        <View style={styles.slimRow}>
+          <Text style={styles.slimText} numberOfLines={1}>
+            Sent to them in Messenger to confirm
           </Text>
-          <Text style={styles.subtitle} numberOfLines={variant === "tender" ? 3 : 1}>
-            {variant === "tender"
-              ? "They get this order in Messenger to confirm. It reaches the kitchen after they confirm, or you confirm it from Orders. Payment is collected later."
-              : "From Messenger · sent to them to confirm"}
-          </Text>
+          <TouchableOpacity onPress={cancel} accessibilityRole="button" accessibilityLabel="Make this an ordinary sale" hitSlop={8}>
+            <Text style={styles.cancel}>Not for this chat</Text>
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          style={styles.action}
-          onPress={() => setIsChatOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel={`View the chat with ${chat.name}`}
-          hitSlop={8}
-        >
-          <Text style={styles.actionText}>View chat</Text>
-        </TouchableOpacity>
-      </View>
+      ) : (
+        <View style={styles.row}>
+          <View style={styles.copy}>
+            <Text style={styles.title} numberOfLines={1}>
+              Ordering for {chat.name}
+            </Text>
+            <Text style={styles.subtitle} numberOfLines={variant === "tender" ? 3 : 1}>
+              {variant === "tender"
+                ? "They get this order in Messenger to confirm. It reaches the kitchen after they confirm, or you confirm it from Orders. Payment is collected later."
+                : "From Messenger · sent to them to confirm"}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={styles.action}
+            onPress={() => setIsChatOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`View the chat with ${chat.name}`}
+            hitSlop={8}
+          >
+            <Text style={styles.actionText}>View chat</Text>
+          </TouchableOpacity>
+        </View>
+      )}
       {found.length > 0 ? (
         <View style={styles.found}>
           <Text style={styles.foundTitle}>Found in chat</Text>
@@ -151,9 +169,11 @@ function ChatOrderBannerBody({
           Note: {chat.note}
         </Text>
       ) : null}
-      <TouchableOpacity onPress={cancel} accessibilityRole="button" accessibilityLabel="Make this an ordinary sale" hitSlop={8}>
-        <Text style={styles.cancel}>Not for this chat</Text>
-      </TouchableOpacity>
+      {besideChat ? null : (
+        <TouchableOpacity onPress={cancel} accessibilityRole="button" accessibilityLabel="Make this an ordinary sale" hitSlop={8}>
+          <Text style={styles.cancel}>Not for this chat</Text>
+        </TouchableOpacity>
+      )}
 
       <ChatFillSheet
         visible={isChatOpen}
@@ -174,7 +194,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accentLight,
     gap: spacing.sm,
   },
+  bannerSlim: { paddingVertical: spacing.sm },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  slimRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  slimText: { ...typography.caption, color: colors.textPrimary, flex: 1 },
   copy: { flex: 1, gap: 2 },
   title: { ...typography.heading, color: colors.textPrimary },
   subtitle: { ...typography.caption, color: colors.textPrimary },

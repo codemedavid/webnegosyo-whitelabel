@@ -83,6 +83,17 @@ describe("ChatOrderBanner", () => {
     expect(register().chat).toBeNull();
     expect(register().lines).toHaveLength(1);
   });
+
+  it("keeps one slim line under the chat pane on a phone, and can still be undone", () => {
+    register().setChat({ sessionId: SESSION, name: "Ana C." });
+    render(<ChatOrderBanner besideChat />);
+    // The pane above already names the customer and opens the chat.
+    expect(screen.queryByText("Ordering for Ana C.")).toBeNull();
+    expect(screen.queryByText("View chat")).toBeNull();
+    expect(screen.getByText("Sent to them in Messenger to confirm")).toBeTruthy();
+    fireEvent.press(screen.getByText("Not for this chat"));
+    expect(register().chat).toBeNull();
+  });
 });
 
 describe("the chat beside the sale", () => {
