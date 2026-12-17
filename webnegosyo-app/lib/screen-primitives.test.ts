@@ -50,7 +50,6 @@ const NOT_YET_CONVERTED: Readonly<Record<string, readonly string[]>> = {
     "order/[orderId].tsx",
     "payment/[methodId].tsx",
     "pos.tsx",
-    "product/[productId].tsx",
     "scan.tsx",
   ],
   buttons: [

@@ -17,6 +17,10 @@ import { useAuthStore } from "../../stores/auth-store";
 import { DEMO_READONLY_MESSAGE } from "../../lib/demo";
 import { notifyMenuRevalidate } from "../../lib/menu-revalidate";
 import { productHref, NEW_PRODUCT_ID } from "../../lib/navigation";
+import { withReturnTo } from "../../lib/return-to";
+
+/** The product editor comes back here, not to Products (lib/return-to.ts). */
+const BRANCH_MENU_HREF = "/(main)/branch-menu";
 import type { Product } from "../../lib/products";
 import { useOutlets } from "../../lib/use-outlets";
 import { setBranchListing } from "../../lib/branch-menu-service";
@@ -166,7 +170,7 @@ export default function BranchMenuScreen() {
       Alert.alert("Demo mode", DEMO_READONLY_MESSAGE);
       return;
     }
-    router.push(productHref(NEW_PRODUCT_ID));
+    router.push(withReturnTo(productHref(NEW_PRODUCT_ID), BRANCH_MENU_HREF) as never);
   };
 
   if (outletsError) return <ErrorState message={outletsError} onRetry={reload} />;
@@ -328,7 +332,7 @@ export default function BranchMenuScreen() {
                   <TouchableOpacity
                     style={styles.editButton}
                     activeOpacity={0.7}
-                    onPress={() => router.push(productHref(row.product.id))}
+                    onPress={() => router.push(withReturnTo(productHref(row.product.id), BRANCH_MENU_HREF) as never)}
                     accessibilityRole="button"
                     accessibilityLabel={`Edit ${row.product.name}`}
                   >

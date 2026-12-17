@@ -11,6 +11,13 @@
 
 import type { OptionTargetType } from "./recipe-target";
 
+/**
+ * Where the product and category editors go back to. The tab navigator's own
+ * Back goes Home (lib/return-to.ts), which is never where an editor came from.
+ */
+export const PRODUCTS_HREF = "/(main)/product-management" as const;
+export const CATEGORIES_HREF = "/(main)/categories" as const;
+
 /** Sentinel productId that puts the editor screen into create mode. */
 export const NEW_PRODUCT_ID = "new" as const;
 
@@ -25,6 +32,20 @@ export const NEW_PRODUCT_ID = "new" as const;
  */
 export function productHref(productId: string): `/(main)/product/${string}` {
   return `/(main)/product/${encodeURIComponent(productId)}`;
+}
+
+/**
+ * The product editor in create mode, optionally starting in a category (the
+ * "+ Add" on a category heading) or as a copy of an existing dish (Duplicate).
+ */
+export function newProductHref(
+  preset: { categoryId?: string | null; copyFrom?: string | null } = {},
+): `/(main)/product/${string}` {
+  const query: string[] = [];
+  if (preset.categoryId) query.push(`categoryId=${encodeURIComponent(preset.categoryId)}`);
+  if (preset.copyFrom) query.push(`copyFrom=${encodeURIComponent(preset.copyFrom)}`);
+  const base = productHref(NEW_PRODUCT_ID);
+  return query.length === 0 ? base : `${base}?${query.join("&")}`;
 }
 
 /**

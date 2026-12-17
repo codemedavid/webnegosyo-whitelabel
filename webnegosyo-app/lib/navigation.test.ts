@@ -1,6 +1,7 @@
 import {
   newCampaignFromPresetHref,
   productHref,
+  newProductHref,
   productPerformanceHref,
   NEW_PRODUCT_ID,
   ingredientHref,
@@ -81,5 +82,18 @@ describe("ingredient hrefs", () => {
 describe("newCampaignFromPresetHref", () => {
   it("opens the campaign editor in create mode with the preset named", () => {
     expect(newCampaignFromPresetHref("second_visit")).toBe("/(main)/campaign/new?preset=second_visit");
+  });
+});
+
+describe("newProductHref", () => {
+  it("is the plain create route without a preset", () => {
+    expect(newProductHref()).toBe("/(main)/product/new");
+  });
+
+  it("carries a starting category and a dish to copy", () => {
+    expect(newProductHref({ categoryId: "c 1" })).toBe("/(main)/product/new?categoryId=c%201");
+    expect(newProductHref({ categoryId: "c1", copyFrom: "p1" })).toBe(
+      "/(main)/product/new?categoryId=c1&copyFrom=p1",
+    );
   });
 });

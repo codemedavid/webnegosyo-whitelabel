@@ -16,7 +16,14 @@ import { useAuthStore } from "../../stores/auth-store";
 import { DEMO_READONLY_MESSAGE } from "../../lib/demo";
 import { useSafeQuery } from "../../lib/hooks";
 import { notifyMenuRevalidate } from "../../lib/menu-revalidate";
-import { ingredientHref, productHref, NEW_PRODUCT_ID } from "../../lib/navigation";
+import { ingredientHref, newProductHref, productHref } from "../../lib/navigation";
+import { groupProductsByCategory } from "../../lib/product-list-groups";
+import { useOutlets } from "../../lib/use-outlets";
+import {
+  buildOutletMenuIndex,
+  describeBranchSummary,
+  summarizeItemAcrossBranches,
+} from "../../lib/outlet-menu-overrides";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import { IconButton } from "../../components/IconButton";
 import { Icon } from "../../components/Icon";
@@ -36,7 +43,12 @@ import { loadIngredientIndex } from "../../lib/ingredient-service";
 import { formatManilaTime } from "../../lib/activity/format";
 import { moveId, reorderProducts, STALE_ARRANGEMENT_ERROR } from "../../lib/product-arrangement";
 import type { MoveDirection } from "../../lib/categories";
-import { useCategories, useMenuCatalogCache, useProducts } from "../../lib/query/use-products";
+import {
+  useBranchMenuOverrides,
+  useCategories,
+  useMenuCatalogCache,
+  useProducts,
+} from "../../lib/query/use-products";
 import { useRefetchOnScreenFocus } from "../../lib/query/use-screen-focus";
 import { PLATFORM_STALE_MS } from "../../lib/query/query-client";
 import { refreshWithMinSpinner } from "../../lib/query/pull-to-refresh";
@@ -225,12 +237,14 @@ export default function ProductManagementScreen() {
     void saveAvailability(product, !product.is_available, false);
   };
 
-  const handleCreate = () => {
+  /** A new dish, starting in `categoryId` (a heading's "Add"), else the filtered category. */
+  const handleCreate = (categoryId?: string | null) => {
     if (useAuthStore.getState().isDemo) {
       Alert.alert("Demo mode", DEMO_READONLY_MESSAGE);
       return;
     }
-    router.push(productHref(NEW_PRODUCT_ID));
+    const preset = categoryId ?? (categoryFilter !== "all" ? categoryFilter : null);
+    router.push(newProductHref({ categoryId: preset }));
   };
 
   const matching = products.filter((p) => {
@@ -246,6 +260,20 @@ export default function ProductManagementScreen() {
     canArrange && pending?.categoryId === categoryFilter
       ? applyArrangement(matching, pending.ids)
       : matching;
+
+  // "All": grouped under the category headings, each with its own "Add".
+  const showGroups = categoryFilter === "all";
+  const groups = showGroups ? groupProductsByCategory(filtered, categories) : [];
+
+  // One quiet line on a dish that differs between branches; nothing on the
+  // ones sold everywhere at one price, which is almost all of them.
+  const { outlets } = useOutlets();
+  const overridesResource = useBranchMenuOverrides(outlets.length >= 2 ? tenantId : null);
+  const branchIndex = buildOutletMenuIndex(overridesResource.data ?? []);
+  const branchLabel = (product: Product) =>
+    outlets.length >= 2 && overridesResource.data
+      ? describeBranchSummary(summarizeItemAcrossBranches(product, outlets, branchIndex))
+      : null;
 
   const handleMove = async (product: Product, direction: MoveDirection) => {
     if (useAuthStore.getState().isDemo) {
@@ -277,13 +305,109 @@ export default function ProductManagementScreen() {
     }
   };
 
+  const renderRow = (product: Product, index: number) => {
+    const label = branchLabel(product);
+    const costPrice = costByItem.get(product.id) ?? null;
+    const margin = calculateMargin(product.price, costPrice);
+    return (
+      <View key={product.id} style={styles.row}>
+        <TouchableOpacity
+          style={styles.rowMain}
+          activeOpacity={0.7}
+          onPress={() => router.push(productHref(product.id))}
+          accessibilityRole="button"
+          accessibilityLabel={`Edit ${product.name}`}
+        >
+          <View style={styles.rowHeader}>
+            <Text style={styles.name} numberOfLines={1}>
+              {product.name}
+            </Text>
+            <Switch
+              value={product.is_available}
+              onValueChange={() => handleToggleAvailability(product)}
+              trackColor={{ false: colors.separator, true: colors.success }}
+            />
+          </View>
+          <View style={styles.metaRow}>
+            <Text style={styles.price}>{formatPeso(product.price)}</Text>
+            {/*
+              Only when the system pulled the dish, never when the
+              merchant switched it off — telling those two apart is the
+              entire reason `auto_disabled_at` exists.
+            */}
+            {describeMenuAvailability(product) === 'auto-hidden' ? (
+              <View style={[styles.marginBadge, { backgroundColor: colors.dangerLight }]}>
+                <Text style={[styles.marginBadgeText, { color: colors.danger }]}>
+                  {MENU_AVAILABILITY_LABEL['auto-hidden']}
+                </Text>
+              </View>
+            ) : null}
+            {margin ? (
+              <View
+                style={[
+                  styles.marginBadge,
+                  { backgroundColor: margin.marginPercent && margin.marginPercent < 0 ? colors.dangerLight : colors.successLight },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.marginBadgeText,
+                    { color: margin.marginPercent && margin.marginPercent < 0 ? colors.danger : colors.success },
+                  ]}
+                >
+                  {margin.marginPercent === null ? "—" : `${margin.marginPercent.toFixed(0)}% margin`}
+                </Text>
+              </View>
+            ) : canSeeCosts ? (
+              <Text style={styles.setCostHint}>Set cost in Products tab</Text>
+            ) : null}
+          </View>
+          {label ? (
+            <Text
+              style={[styles.branchLine, label.tone === "warning" && styles.branchLineWarning]}
+              numberOfLines={1}
+            >
+              {label.text}
+            </Text>
+          ) : null}
+        </TouchableOpacity>
+        {canArrange && (
+          <View style={styles.moveColumn}>
+            <TouchableOpacity
+              style={[styles.reorder, (index === 0 || isSavingOrder) && styles.reorderDisabled]}
+              disabled={index === 0 || isSavingOrder}
+              onPress={() => handleMove(product, "up")}
+              accessibilityRole="button"
+              accessibilityLabel={`Move ${product.name} up`}
+            >
+              <View style={styles.flip}>
+                <Icon name="chevron-down" size={MOVE_CHEVRON_SIZE} color={colors.textPrimary} />
+              </View>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[
+                styles.reorder,
+                (index === filtered.length - 1 || isSavingOrder) && styles.reorderDisabled,
+              ]}
+              disabled={index === filtered.length - 1 || isSavingOrder}
+              onPress={() => handleMove(product, "down")}
+              accessibilityRole="button"
+              accessibilityLabel={`Move ${product.name} down`}
+            >
+              <Icon name="chevron-down" size={MOVE_CHEVRON_SIZE} color={colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+    );
+  };
   return (
     <View style={styles.screen}>
       <ScreenHeader
         title="Products"
         subtitle="Create, edit, and price your menu"
         actions={
-          <IconButton icon="plus" label="Add product" tone="primary" onPress={handleCreate} />
+          <IconButton icon="plus" label="Add product" tone="primary" onPress={() => handleCreate()} />
         }
       >
         <View style={styles.searchBox}>
@@ -356,93 +480,37 @@ export default function ProductManagementScreen() {
         ) : filtered.length === 0 ? (
           <EmptyState message="No products match your filters." />
         ) : (
-          filtered.map((product, index) => {
-            const costPrice = costByItem.get(product.id) ?? null;
-            const margin = calculateMargin(product.price, costPrice);
-            return (
-              <View key={product.id} style={styles.row}>
-                <TouchableOpacity
-                  style={styles.rowMain}
-                  activeOpacity={0.7}
-                  onPress={() => router.push(productHref(product.id))}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Edit ${product.name}`}
-                >
-                  <View style={styles.rowHeader}>
-                    <Text style={styles.name} numberOfLines={1}>
-                      {product.name}
+          showGroups ? (
+            groups.map((group) => (
+              <View key={group.categoryId ?? "none"} style={styles.group}>
+                <View style={styles.groupHeader}>
+                  <View style={styles.groupTitleWrap}>
+                    <Text style={styles.groupTitle} numberOfLines={1}>
+                      {group.title}
                     </Text>
-                    <Switch
-                      value={product.is_available}
-                      onValueChange={() => handleToggleAvailability(product)}
-                      trackColor={{ false: colors.separator, true: colors.success }}
-                    />
+                    <Text style={styles.groupMeta}>
+                      {group.products.length}
+                      {group.isHidden ? " · hidden from the menu" : ""}
+                    </Text>
                   </View>
-                  <View style={styles.metaRow}>
-                    <Text style={styles.price}>{formatPeso(product.price)}</Text>
-                    {/*
-                      Only when the system pulled the dish, never when the
-                      merchant switched it off — telling those two apart is the
-                      entire reason `auto_disabled_at` exists.
-                    */}
-                    {describeMenuAvailability(product) === 'auto-hidden' ? (
-                      <View style={[styles.marginBadge, { backgroundColor: colors.dangerLight }]}>
-                        <Text style={[styles.marginBadgeText, { color: colors.danger }]}>
-                          {MENU_AVAILABILITY_LABEL['auto-hidden']}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {margin ? (
-                      <View
-                        style={[
-                          styles.marginBadge,
-                          { backgroundColor: margin.marginPercent && margin.marginPercent < 0 ? colors.dangerLight : colors.successLight },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.marginBadgeText,
-                            { color: margin.marginPercent && margin.marginPercent < 0 ? colors.danger : colors.success },
-                          ]}
-                        >
-                          {margin.marginPercent === null ? "—" : `${margin.marginPercent.toFixed(0)}% margin`}
-                        </Text>
-                      </View>
-                    ) : canSeeCosts ? (
-                      <Text style={styles.setCostHint}>Set cost in Products tab</Text>
-                    ) : null}
-                  </View>
-                </TouchableOpacity>
-                {canArrange && (
-                  <View style={styles.moveColumn}>
+                  {group.categoryId ? (
                     <TouchableOpacity
-                      style={[styles.reorder, (index === 0 || isSavingOrder) && styles.reorderDisabled]}
-                      disabled={index === 0 || isSavingOrder}
-                      onPress={() => handleMove(product, "up")}
+                      style={styles.groupAdd}
+                      onPress={() => handleCreate(group.categoryId)}
                       accessibilityRole="button"
-                      accessibilityLabel={`Move ${product.name} up`}
+                      accessibilityLabel={`Add a product to ${group.title}`}
                     >
-                      <View style={styles.flip}>
-                        <Icon name="chevron-down" size={MOVE_CHEVRON_SIZE} color={colors.textPrimary} />
-                      </View>
+                      <Icon name="plus" size={14} color={colors.textPrimary} />
+                      <Text style={styles.groupAddText}>Add</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[
-                        styles.reorder,
-                        (index === filtered.length - 1 || isSavingOrder) && styles.reorderDisabled,
-                      ]}
-                      disabled={index === filtered.length - 1 || isSavingOrder}
-                      onPress={() => handleMove(product, "down")}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Move ${product.name} down`}
-                    >
-                      <Icon name="chevron-down" size={MOVE_CHEVRON_SIZE} color={colors.textPrimary} />
-                    </TouchableOpacity>
-                  </View>
-                )}
+                  ) : null}
+                </View>
+                {group.products.map((product, index) => renderRow(product, index))}
               </View>
-            );
-          })
+            ))
+          ) : (
+            filtered.map((product, index) => renderRow(product, index))
+          )
         )}
       </ScrollView>
     </View>
@@ -513,4 +581,29 @@ const styles = StyleSheet.create({
   marginBadge: { borderRadius: radius.full, paddingHorizontal: spacing.sm, paddingVertical: 2 },
   marginBadgeText: { fontSize: 11, fontWeight: "700" },
   setCostHint: { ...typography.small, color: colors.textTertiary },
+  branchLine: { ...typography.small, color: colors.textSecondary, marginTop: spacing.xs, fontWeight: "600" },
+  branchLineWarning: { color: colors.danger },
+  group: { marginBottom: spacing.md },
+  groupHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    paddingVertical: spacing.sm,
+  },
+  groupTitleWrap: { flex: 1, flexDirection: "row", alignItems: "baseline", gap: spacing.sm },
+  groupTitle: { ...typography.heading, color: colors.textPrimary, flexShrink: 1 },
+  groupMeta: { ...typography.caption, color: colors.textSecondary },
+  groupAdd: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    minHeight: 32,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.full,
+    borderWidth: 1,
+    borderColor: colors.separator,
+    backgroundColor: colors.card,
+  },
+  groupAddText: { ...typography.caption, color: colors.textPrimary, fontWeight: "700" },
 });

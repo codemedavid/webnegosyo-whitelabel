@@ -104,6 +104,48 @@ export function planBranchListingWrite(
   return { kind: "upsert", values: merged };
 }
 
+/** The parts of one branch's row the product editor sets. Absent = keep. */
+export interface BranchOverridePatch {
+  is_listed?: boolean;
+  /** NULL = charge the store price here. */
+  price?: number | null;
+}
+
+function sameValues(a: BranchMenuOverrideValues, b: BranchMenuOverrideValues): boolean {
+  return (
+    a.is_listed === b.is_listed &&
+    a.is_available === b.is_available &&
+    a.price === b.price &&
+    a.discounted_price === b.discounted_price &&
+    a.discount_cleared === b.discount_cleared
+  );
+}
+
+/**
+ * One branch's row after the editor's save, keeping everything else the
+ * branch said (its sale, its opt-out, its sold-out mark).
+ *
+ * Unlike {@link planBranchListingWrite} this answers `noop` for a row that
+ * would not change: the editor saves every branch at once, and rewriting the
+ * untouched ones would stamp a Store Activity line for each of them.
+ */
+export function planBranchOverrideWrite(
+  current: OutletMenuOverrideRow | null | undefined,
+  patch: BranchOverridePatch,
+): BranchListingWrite {
+  const before = currentValues(current);
+  const merged: BranchMenuOverrideValues = {
+    ...before,
+    ...(patch.is_listed === undefined ? {} : { is_listed: patch.is_listed }),
+    ...(patch.price === undefined ? {} : { price: patch.price }),
+  };
+
+  if (overridesNothing(merged)) return current ? { kind: "delete" } : { kind: "noop" };
+  if (current && sameValues(before, merged)) return { kind: "noop" };
+
+  return { kind: "upsert", values: merged };
+}
+
 /** What the owner has narrowed the list to. */
 export interface BranchProductFilter {
   search: string;

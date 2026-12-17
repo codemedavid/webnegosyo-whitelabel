@@ -18,6 +18,12 @@ import { NOTHING_CHANGED_MESSAGE, assertRowsChangedOrGone } from "./assert-rows-
 import { readAllPages, type PageResponse } from "./gov-reports/paging";
 import { planBranchListingWrite } from "./branch-menu";
 import type { OutletMenuOverrideRow } from "./outlet-menu-overrides";
+import {
+  planCategoryListingWrites,
+  planProductBranchWrites,
+  type BranchRowWrite,
+  type DesiredBranch,
+} from "./product-branches";
 
 /**
  * Spelled out rather than `*` for the reason the web's projection test exists:
@@ -133,4 +139,151 @@ export async function setBranchListing(
   );
 
   if (error) throw new Error(error.message);
+}
+
+// ─── Many rows at once: the product editor and the category editor ──────────
+
+/** URL-length guard for `.in(...)` lists of uuids. */
+const IN_CHUNK = 100;
+
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/**
+ * Said when the database wrote fewer rows than asked. Row-level security does
+ * that silently (a branch account reaching past its own branch, a staff
+ * account without `menu`), and "Saved" would then be a lie about a menu.
+ */
+export const BRANCH_WRITE_REFUSED_MESSAGE =
+  "Some branches could not be changed — your account may not be allowed to edit them.";
+
+/** One dish's rows at every branch, read fresh right before a save. */
+export async function listItemBranchOverrides(
+  tenantId: string,
+  menuItemId: string,
+): Promise<OutletMenuOverrideRow[]> {
+  const { data, error } = await supabase
+    .from("outlet_menu_items")
+    .select(OVERRIDE_SELECT)
+    .eq("tenant_id", tenantId)
+    .eq("menu_item_id", menuItemId);
+  // A failed read is not "no rows": planning against nothing would write
+  // store-wide defaults over a branch's own price.
+  if (error) throw new Error(error.message);
+  return (data ?? []) as unknown as OutletMenuOverrideRow[];
+}
+
+/** One branch's rows for these dishes, read fresh right before a bulk change. */
+async function listBranchRowsFor(
+  tenantId: string,
+  outletId: string,
+  menuItemIds: readonly string[],
+): Promise<OutletMenuOverrideRow[]> {
+  const rows: OutletMenuOverrideRow[] = [];
+  for (const ids of chunks(menuItemIds, IN_CHUNK)) {
+    const { data, error } = await supabase
+      .from("outlet_menu_items")
+      .select(OVERRIDE_SELECT)
+      .eq("tenant_id", tenantId)
+      .eq("outlet_id", outletId)
+      .in("menu_item_id", ids);
+    if (error) throw new Error(error.message);
+    rows.push(...((data ?? []) as unknown as OutletMenuOverrideRow[]));
+  }
+  return rows;
+}
+
+/**
+ * Send planned row writes: one upsert for every row that stays, deletes
+ * grouped by branch. Every statement is asked what it changed and a short
+ * answer throws {@link BRANCH_WRITE_REFUSED_MESSAGE}.
+ */
+export async function applyBranchRowWrites(
+  tenantId: string,
+  writes: readonly BranchRowWrite[],
+): Promise<void> {
+  const upserts = writes.filter(
+    (write): write is Extract<BranchRowWrite, { kind: "upsert" }> => write.kind === "upsert",
+  );
+  const deletes = writes.filter((write) => write.kind === "delete");
+
+  for (const batch of chunks(upserts, IN_CHUNK)) {
+    const { data, error } = await supabase
+      .from("outlet_menu_items")
+      .upsert(
+        batch.map((write) => ({
+          tenant_id: tenantId,
+          outlet_id: write.outletId,
+          menu_item_id: write.menuItemId,
+          ...write.values,
+        })) as never,
+        { onConflict: "outlet_id,menu_item_id" },
+      )
+      .select("menu_item_id");
+    if (error) throw new Error(error.code === "42501" ? BRANCH_WRITE_REFUSED_MESSAGE : error.message);
+    if ((data ?? []).length !== batch.length) throw new Error(BRANCH_WRITE_REFUSED_MESSAGE);
+  }
+
+  const byOutlet = new Map<string, string[]>();
+  for (const write of deletes) {
+    byOutlet.set(write.outletId, [...(byOutlet.get(write.outletId) ?? []), write.menuItemId]);
+  }
+  for (const [outletId, menuItemIds] of byOutlet) {
+    for (const ids of chunks(menuItemIds, IN_CHUNK)) {
+      const { data, error } = await supabase
+        .from("outlet_menu_items")
+        .delete()
+        .eq("tenant_id", tenantId)
+        .eq("outlet_id", outletId)
+        .in("menu_item_id", ids)
+        .select("menu_item_id");
+      if (error) throw new Error(error.message);
+      // The rows were read a moment ago; fewer deleted = refused (a row
+      // removed meanwhile on another device is rare enough to ask a retry).
+      if ((data ?? []).length !== ids.length) throw new Error(BRANCH_WRITE_REFUSED_MESSAGE);
+    }
+  }
+}
+
+/** Make the database match the editor's "Where it's sold" for one dish. */
+export async function saveProductBranches(
+  tenantId: string,
+  menuItemId: string,
+  desired: readonly DesiredBranch[],
+): Promise<void> {
+  const rows = await listItemBranchOverrides(tenantId, menuItemId);
+  await applyBranchRowWrites(tenantId, planProductBranchWrites(menuItemId, desired, rows));
+}
+
+/**
+ * Put every dish of a category on (or off) one branch's menu. Returns how
+ * many dishes changed (0 = the branch already matched).
+ */
+export async function setCategoryBranchListing(
+  tenantId: string,
+  outletId: string,
+  menuItemIds: readonly string[],
+  isListed: boolean,
+): Promise<number> {
+  const rows = await listBranchRowsFor(tenantId, outletId, menuItemIds);
+  const writes = planCategoryListingWrites(outletId, menuItemIds, isListed, rows);
+  await applyBranchRowWrites(tenantId, writes);
+  return writes.length;
+}
+
+/**
+ * A branch-locked account's "Only my branch" for a dish it just added: its
+ * own RLS reach stops at its branch, so the database function
+ * `limit_menu_item_to_my_branch` (20261115120000) writes the other branches'
+ * rows for it. Returns how many branches the dish was taken off.
+ */
+export async function limitNewProductToMyBranch(menuItemId: string): Promise<number> {
+  const { data, error } = await supabase.rpc("limit_menu_item_to_my_branch" as never, {
+    p_menu_item_id: menuItemId,
+  } as never);
+  if (error) throw new Error(error.message);
+  return typeof data === "number" ? data : 0;
 }

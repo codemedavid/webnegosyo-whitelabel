@@ -72,8 +72,13 @@ describe("validateProductInput", () => {
     expect(result.errors.name).toBeDefined();
   });
 
-  it("rejects a description shorter than 10 characters", () => {
-    const result = validateProductInput({ ...validInput, description: "short" });
+  it("accepts a blank or short description, as the web does (748 live dishes have none)", () => {
+    expect(validateProductInput({ ...validInput, description: "" }).valid).toBe(true);
+    expect(validateProductInput({ ...validInput, description: "short" }).valid).toBe(true);
+  });
+
+  it("rejects a description over the web's 2,000-character limit", () => {
+    const result = validateProductInput({ ...validInput, description: "x".repeat(2001) });
     expect(result.valid).toBe(false);
     expect(result.errors.description).toBeDefined();
   });

@@ -11,7 +11,7 @@
  * SET NULL, so the dishes survive but land uncategorised. The confirmation says
  * how many, because "delete" reads like it takes the food with it.
  */
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -21,8 +21,9 @@ import {
   TextInput,
   Switch,
   Alert,
+  BackHandler,
 } from "react-native";
-import { useLocalSearchParams, router } from "expo-router";
+import { useLocalSearchParams, router, useFocusEffect } from "expo-router";
 
 import { useAuthStore } from "../../../stores/auth-store";
 import { DEMO_READONLY_MESSAGE } from "../../../lib/demo";
@@ -37,9 +38,21 @@ import {
   EMPTY_CATEGORY_INPUT,
   type CategoryInput,
 } from "../../../lib/categories";
-import { useMenuCatalogCache } from "../../../lib/query/use-products";
+import {
+  useBranchMenuOverrides,
+  useMenuCatalogCache,
+  useProducts,
+} from "../../../lib/query/use-products";
+import { useOutlets } from "../../../lib/use-outlets";
+import { resolveBranchScope } from "../../../lib/branch-scope";
+import { buildOutletMenuIndex } from "../../../lib/outlet-menu-overrides";
+import { setCategoryBranchListing } from "../../../lib/branch-menu-service";
+import {
+  CategoryBranchesCard,
+  CategoryContentsCard,
+} from "../../../components/menu/CategoryContentsCard";
 import { notifyMenuRevalidate } from "../../../lib/menu-revalidate";
-import { NEW_CATEGORY_ID, categoryHref } from "../../../lib/navigation";
+import { CATEGORIES_HREF, NEW_CATEGORY_ID, categoryHref } from "../../../lib/navigation";
 import { goTo } from "../../../lib/tab-navigation";
 import { colors, typography, spacing, radius, shadow } from "../../../theme/colors";
 import { Button } from "../../../components/Button";
@@ -54,10 +67,47 @@ const PREVIEW_ICON_SIZE = 26;
 
 export default function CategoryEditorScreen() {
   const { categoryId } = useLocalSearchParams<{ categoryId: string }>();
+  // The tab navigator's Back goes HOME (lib/return-to.ts); a category editor
+  // always belongs to Categories, Android's hardware back included.
+  const leave = useCallback(() => goTo(router, CATEGORIES_HREF), []);
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        leave();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [leave]),
+  );
   const isNew = categoryId === NEW_CATEGORY_ID;
   const tenantId = useAuthStore((s) => s.tenantId);
   const tenantSlug = useAuthStore((s) => s.tenantSlug);
   const { invalidate: invalidateCatalog } = useMenuCatalogCache();
+
+  // What is in the section, and how much of it each branch sells.
+  const productsResource = useProducts(isNew ? null : tenantId);
+  const { outlets } = useOutlets();
+  const isMultiBranch = outlets.length >= 2;
+  const overridesResource = useBranchMenuOverrides(isMultiBranch && !isNew ? tenantId : null);
+  const accountScope = resolveBranchScope({
+    outletId: useAuthStore((s) => s.outletId),
+    isOwner: useAuthStore((s) => s.isOwner),
+    isSuperadmin: useAuthStore((s) => s.isSuperadmin),
+    isDemo: useAuthStore((s) => s.isDemo),
+  });
+  // A branch account changes only its own branch (RLS would refuse the rest).
+  const reachableBranches =
+    accountScope.kind === "branch"
+      ? outlets.filter((outlet) => outlet.id === accountScope.outletId)
+      : outlets;
+  const productsInCategory = useMemo(
+    () => (productsResource.data ?? []).filter((product) => product.category_id === categoryId),
+    [productsResource.data, categoryId],
+  );
+  const overrideIndex = useMemo(
+    () => buildOutletMenuIndex(overridesResource.data ?? []),
+    [overridesResource.data],
+  );
 
   const [form, setForm] = useState<CategoryInput>(EMPTY_CATEGORY_INPUT);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -102,6 +152,26 @@ export default function CategoryEditorScreen() {
     if (tenantSlug) void notifyMenuRevalidate(tenantId, tenantSlug);
   };
 
+  const applyAtBranch = async (outletId: string, isListed: boolean) => {
+    if (blockedByDemo() || !tenantId) return;
+    try {
+      await setCategoryBranchListing(
+        tenantId,
+        outletId,
+        productsInCategory.map((product) => product.id),
+        isListed,
+      );
+      // Awaited so the card shows the new counts, not the old ones, when the spinner stops.
+      await invalidateCatalog(tenantId);
+      if (tenantSlug) void notifyMenuRevalidate(tenantId, tenantSlug);
+    } catch (error) {
+      Alert.alert(
+        "Could not change this branch",
+        error instanceof Error ? error.message : "Please try again.",
+      );
+    }
+  };
+
   const handleSave = async () => {
     if (blockedByDemo()) return;
     if (!tenantId) return;
@@ -126,7 +196,7 @@ export default function CategoryEditorScreen() {
         await updateCategory(categoryId, tenantId, form);
         publishMenuChange();
         Alert.alert("Saved", "Category updated.");
-        router.back();
+        leave();
       }
     } catch {
       Alert.alert("Error", "Could not save this category. Please try again.");
@@ -163,7 +233,7 @@ export default function CategoryEditorScreen() {
             try {
               await deleteCategory(categoryId, tenantId);
               publishMenuChange();
-              router.back();
+              leave();
             } catch {
               Alert.alert(
                 "Could not delete",
@@ -182,7 +252,7 @@ export default function CategoryEditorScreen() {
 
   return (
     <View style={styles.screen}>
-      <BackHeader title={isNew ? "New category" : "Edit category"} />
+      <BackHeader title={isNew ? "New category" : "Edit category"} onBack={leave} />
 
       <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         {loadError ? <Text style={styles.errorText}>{loadError}</Text> : null}
@@ -261,6 +331,28 @@ export default function CategoryEditorScreen() {
           isLoading={isSaving}
         />
 
+        <View style={styles.afterSave} />
+
+        {!isNew ? (
+          <CategoryContentsCard
+            categoryName={form.name}
+            categoryId={categoryId}
+            products={productsInCategory}
+            isLoading={productsResource.isLoading}
+          />
+        ) : null}
+
+        {!isNew && isMultiBranch && overridesResource.data && reachableBranches.length > 0 ? (
+          <CategoryBranchesCard
+            categoryName={form.name}
+            productIds={productsInCategory.map((product) => product.id)}
+            branches={reachableBranches}
+            index={overrideIndex}
+            onApply={applyAtBranch}
+            disabled={isSaving}
+          />
+        ) : null}
+
         {!isNew && (
           <Button
             label="Delete category"
@@ -336,4 +428,5 @@ const styles = StyleSheet.create({
   iconAction: { ...typography.body, color: colors.textPrimary, fontWeight: "700" },
   errorText: { ...typography.caption, color: colors.danger, marginTop: spacing.xs },
   delete: { marginTop: spacing.md },
+  afterSave: { height: spacing.lg },
 });

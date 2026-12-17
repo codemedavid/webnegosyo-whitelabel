@@ -149,6 +149,9 @@ const POSTGREST_SPECIAL_CHARS = /[%_\\*,.()!=><]/g;
 const NON_WORD_CHARS = /[^\w\s-]/g;
 const MAX_SEARCH_QUERY_LENGTH = 100;
 
+/** The web's limit (`menuItemSchema`). */
+export const MAX_DESCRIPTION_LENGTH = 2000;
+
 export function validateProductInput(input: ProductInput): ValidationResult {
   const errors: Record<string, string> = {};
 
@@ -156,8 +159,10 @@ export function validateProductInput(input: ProductInput): ValidationResult {
     errors.name = "Name must be at least 2 characters";
   }
 
-  if (!input.description || input.description.trim().length < 10) {
-    errors.description = "Description must be at least 10 characters";
+  // Optional, as on the web (2026-10-06): 748 live dishes have none, and the
+  // old 10-character minimum meant none of them could be saved from the app.
+  if ((input.description ?? "").length > MAX_DESCRIPTION_LENGTH) {
+    errors.description = `Keep the description under ${MAX_DESCRIPTION_LENGTH} characters`;
   }
 
   if (!Number.isFinite(input.price) || input.price <= 0) {

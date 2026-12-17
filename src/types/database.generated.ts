@@ -12558,6 +12558,10 @@ export type Database = {
         }
         Returns: Json
       }
+      limit_menu_item_to_my_branch: {
+        Args: { p_menu_item_id: string }
+        Returns: number
+      }
       list_cash_receivers: {
         Args: { p_outlet?: string; p_tenant: string }
         Returns: {
