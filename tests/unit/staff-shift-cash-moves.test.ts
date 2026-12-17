@@ -94,7 +94,7 @@ describe('summarizeShiftCashMoves', () => {
   })
 
   test('no moves (or a read without the embed) is all zeros', () => {
-    const empty = { collected: 0, paidIn: 0, paidOut: 0, payOuts: [] }
+    const empty = { collected: 0, paidIn: 0, paidOut: 0, payOuts: [], moves: [] }
     expect(summarizeShiftCashMoves(null)).toEqual(empty)
     expect(summarizeShiftCashMoves(undefined)).toEqual(empty)
     expect(summarizeShiftCashMoves([])).toEqual(empty)

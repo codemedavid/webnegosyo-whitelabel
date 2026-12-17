@@ -63,6 +63,28 @@ function shift(overrides: Partial<StaffShiftRecord> = {}): StaffShiftRecord {
 }
 
 describe('buildStaffDirectory', () => {
+  test('on shift now comes from drawers open right now, whatever period is picked', () => {
+    const open = shift({ id: 'live', status: 'open', closedAt: null, expectedCash: null, closingCount: null })
+    const [pastPeriod] = buildStaffDirectory({
+      members: [member()],
+      events: [],
+      shifts: [shift()],
+      window: WINDOW,
+      nowMs: NOW,
+      openShifts: [open],
+    })
+    expect(pastPeriod.openShift?.id).toBe('live')
+    const [nobodyOn] = buildStaffDirectory({
+      members: [member()],
+      events: [],
+      shifts: [open],
+      window: WINDOW,
+      nowMs: NOW,
+      openShifts: [],
+    })
+    expect(nobodyOn.openShift).toBeNull()
+  })
+
   test('lists a member who has done nothing yet, with zeroed figures', () => {
     const [entry] = buildStaffDirectory({
       members: [member()],

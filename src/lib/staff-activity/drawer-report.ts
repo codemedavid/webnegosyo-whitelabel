@@ -200,7 +200,8 @@ function eventsOf(shift: StaffShiftRecord, drawerLabel: string | null): DrawerEv
       drawerLabel,
     },
   ]
-  for (const move of shift.cashMoves ?? []) {
+  const moves = [...(shift.cashMoves ?? [])].sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))
+  for (const move of moves) {
     events.push({
       kind: move.kind,
       at: move.createdAt ?? shift.openedAt,
