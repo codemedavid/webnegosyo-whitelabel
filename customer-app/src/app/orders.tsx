@@ -78,7 +78,7 @@ export default function OrderHistoryScreen() {
             </AppText>
             <Button variant="secondary" label="Try again" onPress={() => void fetchNextPage()} />
           </View>
-        ) : null
+        ) : undefined
       }
       refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} tintColor={colors.primary} />}
     />

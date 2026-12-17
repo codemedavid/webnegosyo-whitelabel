@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { ScrollView, View } from 'react-native'
+import { ScrollView, View, type ScrollViewInstance } from 'react-native'
 import { AppText } from '@/components/ui/app-text'
 import { PressableScale } from '@/components/ui/pressable-scale'
 import type { AppCategory } from '@/lib/contract'
@@ -16,7 +16,7 @@ const CHIP_SPACING_ESTIMATE = 110
 /** Sticky chip rail; the active chip follows the scroll and keeps itself in view. */
 export function CategoryChips({ categories, activeIndex, onSelect }: CategoryChipsProps) {
   const { colors, space, radius } = useTokens()
-  const scrollRef = useRef<ScrollView>(null)
+  const scrollRef = useRef<ScrollViewInstance>(null)
   const offsets = useRef<number[]>([])
 
   useEffect(() => {

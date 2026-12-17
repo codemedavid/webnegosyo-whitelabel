@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics'
 import { router } from 'expo-router'
 import { useRef, useState } from 'react'
-import { ScrollView, View } from 'react-native'
+import { ScrollView, View, type ScrollViewInstance } from 'react-native'
 import { AppText } from '@/components/ui/app-text'
 import { defaultSelections, unitPriceCentavos, type Selections } from '@/lib/cart/pricing'
 import type { AppMenuItem } from '@/lib/contract'
@@ -61,7 +61,7 @@ export function ItemDetail({ item }: { item: AppMenuItem }) {
   const [selections, setSelections] = useState<Selections>(() => defaultSelections(item))
   const [quantity, setQuantity] = useState(1)
   const [attempt, setAttempt] = useState(0)
-  const scrollRef = useRef<ScrollView>(null)
+  const scrollRef = useRef<ScrollViewInstance>(null)
   const groupOffsets = useRef<Record<string, number>>({})
 
   const unmetGroupId = firstUnmetGroupId(item, selections)
