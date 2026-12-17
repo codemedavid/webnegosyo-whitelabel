@@ -72,11 +72,12 @@ export default async function ExportPage({ params, searchParams }: ExportPagePro
           <div className="flex items-baseline gap-2.5">
             <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-wn-ink text-[12.5px] font-extrabold text-white">1</span>
             <h2 className="text-[17px] font-extrabold tracking-[-0.01em] text-wn-ink">Which dates</h2>
-            <p className="text-[13px] text-muted-foreground">Pick “Custom” for any range.</p>
+            <p className="text-[13px] text-muted-foreground">Pick a preset, or any day or range on the calendar.</p>
           </div>
           <ReportFilters
             path={path}
             presets={context.presets}
+          days={{ from: context.period.from, to: context.period.to }}
             value={{ ...context.filter, compare: false }}
             branches={context.branchOptions}
             isBranchLocked={context.isBranchLocked}
