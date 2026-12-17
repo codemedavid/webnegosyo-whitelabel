@@ -33,6 +33,7 @@ jest.mock("../lib/cash/shift-close", () => ({
   previewShiftClose: (...args: unknown[]) => mockCashRpc.previewShiftClose(...args),
   openShiftRpc: (...args: unknown[]) => mockCashRpc.openShiftRpc(...args),
   recordCashPickup: (...args: unknown[]) => mockCashRpc.recordCashPickup(...args),
+  isShiftClosedAnswer: (r: { ok: boolean; kind?: string; refusal?: string } | undefined) => !!r && !r.ok && r.kind === "refused" && r.refusal === "not_open",
 }));
 jest.mock("../lib/cash/use-cash-rules", () => ({
   useCashSettings: () => ({ data: undefined, error: null, isLoading: false }),
@@ -727,6 +728,20 @@ describe("End shift & remit on a store with the counted close", () => {
     fireEvent.press(screen.getByLabelText("End shift & remit"));
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/(main)/end-shift?shift=shift"));
     expect(screen.queryByLabelText("Counted cash in pesos")).toBeNull();
+  });
+
+  it("a shift that already ended elsewhere reloads the Drawer instead of opening End shift", async () => {
+    const { router } = jest.requireMock("expo-router") as { router: { push: jest.Mock } };
+    router.push.mockClear();
+    mockCashRpc.previewShiftClose.mockResolvedValue({ ok: false, kind: "refused", refusal: "not_open", message: "This shift has already ended." });
+    const screen = render(<ShiftCard orders={orders} pageLimit={200} />);
+    await waitFor(() => expect(screen.getByLabelText("End shift & remit")).toBeTruthy());
+    const readsBefore = jest.mocked(listOpenShifts).mock.calls.length;
+    fireEvent.press(screen.getByLabelText("End shift & remit"));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalledWith("Shift already ended", "This shift has already ended."));
+    expect(jest.mocked(listOpenShifts).mock.calls.length).toBeGreaterThan(readsBefore);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(mockCashRpc.previewShiftClose).toHaveBeenCalledTimes(1);
   });
 });
 

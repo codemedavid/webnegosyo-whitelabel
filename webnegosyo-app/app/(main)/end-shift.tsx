@@ -67,7 +67,8 @@ export default function EndShiftScreen() {
   const isDemo = useAuthStore((s) => s.isDemo);
 
   const shiftRead = useShiftDetail(isDemo ? null : shiftId);
-  const preview = useClosePreview(isDemo ? null : shiftId);
+  // Not for a shift the row already says is closed (this tab stays mounted after the close).
+  const preview = useClosePreview(isDemo ? null : shiftId, !!shiftRead.data && shiftRead.data.status !== "open");
   const { draft, update, clear } = useEndShiftDraft(isDemo ? null : tenantId, shiftId, "bills");
 
   if (isDemo) return <Blocked title="Demo store" message={DEMO_READONLY_MESSAGE} />;
@@ -92,6 +93,7 @@ export default function EndShiftScreen() {
       update={update}
       clearDraft={clear}
       refetchPreview={preview.refetch}
+      markPreviewClosed={preview.markClosed}
     />
   );
 }
@@ -108,9 +110,11 @@ interface FlowProps {
   update: DraftApi["update"];
   clearDraft: DraftApi["clear"];
   refetchPreview: () => Promise<void>;
+  /** The shift is closed: its preview must never be asked for again. */
+  markPreviewClosed: () => void;
 }
 
-function EndShiftFlow({ shift, preview, previewNotice, draft, update, clearDraft, refetchPreview }: FlowProps) {
+function EndShiftFlow({ shift, preview, previewNotice, draft, update, clearDraft, refetchPreview, markPreviewClosed }: FlowProps) {
   const tenantId = useAuthStore((s) => s.impersonatedTenantId ?? s.tenantId);
   const userId = useAuthStore((s) => s.userId);
   const isTablet = isTabletScreen(useWindowDimensions());
@@ -201,11 +205,13 @@ function EndShiftFlow({ shift, preview, previewNotice, draft, update, clearDraft
         { text: "Done", style: "cancel" },
       ]);
       router.replace(DRAWER_ROUTE as never);
+      markPreviewClosed();
       return;
     }
     // PIN here now: the slip asks the receiver for their PIN on this tablet.
     const pinFor = !isRemitOff && how === "pin" && target?.kind === "person" ? `&pin=${encodeURIComponent(target.userId)}` : "";
     router.replace(`${remittanceHref(remittanceId)}${pinFor}` as never);
+    markPreviewClosed();
   };
 
   const onNext = () => {

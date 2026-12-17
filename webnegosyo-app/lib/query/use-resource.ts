@@ -24,7 +24,7 @@ export interface ResourceResult<T> {
   dataUpdatedAt: number;
 }
 
-export interface ResourceOptions {
+export interface ResourceOptions<T = unknown> {
   staleTime?: number;
   /** Re-read on a timer while a screen shows it. Off (the default) when omitted or false. */
   refetchInterval?: number | false;
@@ -35,6 +35,12 @@ export interface ResourceOptions {
    * other read keeps failing loudly. See `lib/offline/resource-snapshot.ts`.
    */
   offlineSnapshot?: boolean;
+  /**
+   * A final answer: once the cached data passes this, the read stops (no
+   * re-read on mount, focus or timer; an explicit `refetch` still asks). For
+   * answers that can never change, such as "this shift is already closed".
+   */
+  isFinal?: (data: T) => boolean;
 }
 
 /** A key nothing observes with a fetcher: a null key disables the read. */
@@ -43,9 +49,10 @@ const IDLE_RESOURCE_KEY = [RESOURCE_KEY_ROOT, "idle"] as const;
 export function useResource<T>(
   key: ResourceQueryKey | null,
   fetcher: () => Promise<T>,
-  options: ResourceOptions = {}
+  options: ResourceOptions<T> = {}
 ): ResourceResult<T> {
   const isEnabled = key !== null;
+  const { isFinal } = options;
   const wantsSnapshot = options.offlineSnapshot === true && key !== null;
   const storageKey = wantsSnapshot ? resourceSnapshotKey(key) : null;
   const queryFn = useCallback(
@@ -55,7 +62,9 @@ export function useResource<T>(
   const query = useQuery({
     queryKey: key ?? IDLE_RESOURCE_KEY,
     queryFn,
-    enabled: isEnabled,
+    enabled: isFinal
+      ? (query) => isEnabled && !(query.state.data !== undefined && isFinal(query.state.data as T))
+      : isEnabled,
     staleTime: options.staleTime,
     refetchInterval: options.refetchInterval ?? false,
   });

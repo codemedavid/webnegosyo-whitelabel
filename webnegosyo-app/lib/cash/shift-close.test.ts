@@ -10,6 +10,7 @@ import {
   CASH_COPY,
   closeShiftRpc,
   countShift,
+  isShiftClosedAnswer,
   openShiftRpc,
   parseClosePreview,
   parseCountResult,
@@ -137,7 +138,22 @@ describe("calls", () => {
     expect(await answer("22023", "expected_unavailable: the register's figure is missing")).toMatchObject({ refusal: "expected_unavailable" });
     expect(await answer("22023", "remit_to_invalid: not a receiver here")).toMatchObject({ refusal: "remit_to_invalid", message: CASH_COPY.remitToInvalid });
     expect(await answer("P0002", "shift_not_open: this shift is already closed.")).toMatchObject({ refusal: "not_open", message: CASH_COPY.notOpen });
-    expect(await answer("55000", "This shift is already closed.")).toMatchObject({ kind: "refused", refusal: "other", message: "This shift is already closed." });
+    expect(await answer("55000", "This shift is already closed.")).toMatchObject({ kind: "refused", refusal: "not_open", message: CASH_COPY.notOpen });
+  });
+
+  it("reads 55000 'already closed' from the preview as a closed shift, final", async () => {
+    const closed = await previewShiftClose("s1", answering({ data: null, error: { code: "55000", message: "This shift is already closed." } }).client);
+    expect(closed).toMatchObject({ ok: false, kind: "refused", refusal: "not_open" });
+    expect(isShiftClosedAnswer(closed)).toBe(true);
+  });
+
+  it("does not take every 55000 for a closed shift: a counted drawer is a different refusal", async () => {
+    const counted = await previewShiftClose("s1", answering({ data: null, error: { code: "55000", message: "drawer_counted: this drawer was already counted. End the shift first." } }).client);
+    expect(counted).toMatchObject({ kind: "refused", refusal: "other" });
+    expect(isShiftClosedAnswer(counted)).toBe(false);
+    expect(isShiftClosedAnswer({ ok: false, kind: "failed", message: "x" })).toBe(false);
+    expect(isShiftClosedAnswer({ ok: true, data: {} })).toBe(false);
+    expect(isShiftClosedAnswer(undefined)).toBe(false);
   });
 
   it("shows the server's own words for a refusal it has no sentence for, without the key", async () => {

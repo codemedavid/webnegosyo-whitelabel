@@ -80,6 +80,15 @@ export function serverWords(message: string | undefined): string | null {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : null;
 }
 
+/**
+ * The shift is closed: final, never worth asking again. The server says so as
+ * 55000 "This shift is already closed." (preview/count/close) or P0002
+ * "shift_not_open: …"; both read as `not_open`.
+ */
+export function isShiftClosedAnswer<T>(result: CashRpcResult<T> | undefined): result is Extract<CashRpcFailure, { kind: "refused" }> {
+  return !!result && !result.ok && result.kind === "refused" && result.refusal === "not_open";
+}
+
 function refusalOf(message: string | undefined): CashRefusal {
   const text = message ?? "";
   const known = (Object.keys(REFUSAL_COPY) as Exclude<CashRefusal, "other">[]).find((key) => text.includes(key));
@@ -99,7 +108,7 @@ async function callCash<T>(client: CashRpcClient, fn: string, args: Record<strin
     if (error.code === "42501") return { ok: false, kind: "forbidden", message: CASH_COPY.forbidden };
     // 55000 = already closed; P0002 = not found or shift_not_open (the server's own words either way).
     if (["22023", "P0001", "P0002", "40001", "55000"].includes(error.code ?? "")) {
-      const refusal = refusalOf(error.message);
+      const refusal = error.code === "55000" && /already closed/i.test(error.message ?? "") ? "not_open" : refusalOf(error.message);
       return { ok: false, kind: "refused", refusal, message: refusal === "other" ? serverWords(error.message) ?? CASH_COPY.failed : REFUSAL_COPY[refusal] };
     }
     console.warn(`[cash] ${fn} failed`, error.code, error.message);

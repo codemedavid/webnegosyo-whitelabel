@@ -36,7 +36,7 @@ import { drawerSplitText } from "../lib/expenses/money-glance-drawer";
 import { usePayoutLinks } from "../lib/expenses/money-glance-hooks";
 import { useCanManageExpenses, useCategoryIndex, useExpenseCategories } from "../lib/expenses/use-expenses";
 import { endShiftHref } from "../lib/cash-routes";
-import { openShiftRpc, previewShiftClose, recordCashPickup } from "../lib/cash/shift-close";
+import { isShiftClosedAnswer, openShiftRpc, previewShiftClose, recordCashPickup } from "../lib/cash/shift-close";
 import { pesosToCents, pickupArgs } from "../lib/cash/shift-pickup";
 import { toRemitReceivers } from "../lib/cash/receivers";
 import { useCashReceivers, useCashSettings, useServicePeriods } from "../lib/cash/use-cash-rules";
@@ -494,6 +494,12 @@ function ShiftCardContent({ orders, payments, pageLimit, ledgerReady, ledgerErro
       const probe = await previewShiftClose(shift.id);
       if (!probe.ok && probe.kind === "not_deployed") {
         openCountSheet(shift, expectation);
+        return;
+      }
+      if (isShiftClosedAnswer(probe)) {
+        // Ended elsewhere (another tablet, the owner): show the Drawer as it is now.
+        await floor.reload();
+        Alert.alert("Shift already ended", probe.message);
         return;
       }
       router.push(endShiftHref(shift.id) as never);

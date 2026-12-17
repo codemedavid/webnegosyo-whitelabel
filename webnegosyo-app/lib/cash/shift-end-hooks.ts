@@ -2,30 +2,52 @@
  * The reads and the saved draft behind End shift & remit.
  *
  * - `useClosePreview`: `preview_shift_close` on the shared cache (re-read
- *   after a count, so a recount sees the latest attempt count).
+ *   after a count, so a recount sees the latest attempt count). Never for a
+ *   closed shift: End shift is a hidden TAB, so it stays mounted after the
+ *   close and every foreground re-ran the read (178 × 55000 a day on the
+ *   platform). A known-closed shift is not asked, and "already closed" is final.
  * - `useEndShiftDraft`: the count in progress, saved per store + shift on this
  *   tablet the moment it changes, and dropped once the shift is closed.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { useAuthStore } from "../../stores/auth-store";
 import { resourceKey } from "../backends/query-keys";
 import { useResource } from "../query/use-resource";
-import { previewShiftClose, type CashRpcResult, type ShiftClosePreview } from "./shift-close";
+import { CASH_COPY, isShiftClosedAnswer, previewShiftClose, type CashRpcResult, type ShiftClosePreview } from "./shift-close";
 import { draftStorageKey, emptyDraft, parseDraft, serializeDraft, type CountMode, type EndShiftDraft } from "./shift-end-flow";
 
 export const CLOSE_PREVIEW_RESOURCE = "cash-close-preview";
 
-export function useClosePreview(shiftId: string | null) {
+/** What the preview reads as once this tablet has closed the shift itself. */
+export const CLOSED_PREVIEW_ANSWER: CashRpcResult<ShiftClosePreview> = {
+  ok: false,
+  kind: "refused",
+  refusal: "not_open",
+  message: CASH_COPY.notOpen,
+};
+
+/**
+ * @param isShiftClosed the shift row already says it is not open: nothing to preview.
+ */
+export function useClosePreview(shiftId: string | null, isShiftClosed = false) {
   const tenantId = useAuthStore((s) => s.impersonatedTenantId ?? s.tenantId);
+  const queryClient = useQueryClient();
   const fetcher = useCallback(() => previewShiftClose(shiftId as string), [shiftId]);
-  return useResource<CashRpcResult<ShiftClosePreview>>(
-    tenantId && shiftId ? resourceKey(CLOSE_PREVIEW_RESOURCE, tenantId, shiftId) : null,
+  const key = tenantId && shiftId ? resourceKey(CLOSE_PREVIEW_RESOURCE, tenantId, shiftId) : null;
+  const resource = useResource<CashRpcResult<ShiftClosePreview>>(
+    isShiftClosed ? null : key,
     fetcher,
-    { staleTime: 0 },
+    { staleTime: 0, isFinal: isShiftClosedAnswer },
   );
+  /** After a close on this tablet: the cached answer becomes final, so no re-read asks again. */
+  const markClosed = useCallback(() => {
+    if (key) queryClient.setQueryData(key, CLOSED_PREVIEW_ANSWER);
+  }, [key, queryClient]);
+  return { ...resource, markClosed };
 }
 
 export interface EndShiftDraftState {
