@@ -32,7 +32,13 @@
     "loyalty:reconcile": "ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/loyalty-shadow-reconcile.ts",
     "inventory:repair-incident": "ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/reconcile-order-stock-incident.ts",
     "convex:prebundle": "node scripts/prebundle-convex.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "qa:store": "npx tsx scripts/qa-store/cli.ts",
+    "qa:truth": "npx tsx tests/e2e/qa-store/truth.ts",
+    "qa:scenarios": "playwright test -c playwright.qa-store.config.ts scenarios --project=desktop",
+    "qa:sweep": "playwright test -c playwright.qa-store.config.ts sweep",
+    "qa:report": "npx tsx tests/e2e/qa-store/report.ts",
+    "qa:app": "webnegosyo-app/scripts/maestro-qa.sh"
   },
   "dependencies": {
     "@ai-sdk/react": "3.0.304",

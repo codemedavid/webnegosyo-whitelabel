@@ -89,6 +89,7 @@ public/downloads/
 !/.claude/skills/
 /.claude/skills/*
 !/.claude/skills/verify-webnegosyo/
+!/.claude/skills/qa-full-pass/
 
 # Apple auth keys (never commit)
 *.p8
@@ -117,3 +118,6 @@ __pycache__/
 # Customer-app store build workspace (build-customer-app workflow)
 build-work/
 customer-app/build-assets/
+
+# QA stores: logins + ids of disposable test stores (machine-local, holds passwords)
+/scripts/qa-store/.stores/

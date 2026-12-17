@@ -44,7 +44,10 @@ fi
 
 echo "$RUN_ID" >"$STATE/run-id"
 deadline=$((SECONDS + 420))
-until body="$(curl -s -m 240 http://sample-demo.localhost:$PORT/menu)" && grep -q "Sample Demo" <<<"$body"; do
+# A QA-store run (qa-full-pass skill) waits on its own store instead: READY_SLUG + READY_TEXT.
+READY_SLUG="${READY_SLUG:-sample-demo}"
+READY_TEXT="${READY_TEXT:-Sample Demo}"
+until body="$(curl -s -m 240 http://$READY_SLUG.localhost:$PORT/menu)" && grep -q "$READY_TEXT" <<<"$body"; do
   if (( SECONDS > deadline )); then
     echo "launch: NOT READY after 7 min; tail of log:" >&2
     tail -30 "$STATE/server.log" >&2 || true
@@ -52,7 +55,7 @@ until body="$(curl -s -m 240 http://sample-demo.localhost:$PORT/menu)" && grep -
   fi
   sleep 5
 done
-echo "launch: READY http://sample-demo.localhost:$PORT/menu"
+echo "launch: READY http://$READY_SLUG.localhost:$PORT/menu"
 echo "RUN_ID=$RUN_ID"
 echo "EVIDENCE=$EVIDENCE"
 echo "STATE=$STATE"

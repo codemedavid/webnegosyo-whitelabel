@@ -1,0 +1,23 @@
+appId: com.webnegosyo.admin
+---
+# Signs the merchant app in as a QA store login (scripts/qa-store). Needs EMAIL + PASSWORD
+# from the caller (scripts/maestro-qa.sh reads them from the store's manifest).
+# Clearing state first means a different login (owner, then cashier) starts clean.
+- launchApp:
+    clearState: true
+- waitForAnimationToEnd
+- tapOn:
+    text: "Continue"
+    optional: true
+- tapOn:
+    text: "Log in"
+    optional: true
+- tapOn: "you@example.com"
+- inputText: ${EMAIL}
+- tapOn: "Enter your password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: "Sign In"
+- extendedWaitUntil:
+    visible: "Home|Orders|POS"
+    timeout: 60000
