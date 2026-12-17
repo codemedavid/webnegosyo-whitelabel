@@ -9,14 +9,18 @@
  * Pure like its counterpart, and it borrows that counterpart's two rules rather
  * than inventing softer ones:
  *
- *   - **Only a base recipe can hide a dish**, so only a base recipe may be
- *     blamed for it. Blaming an addon's ingredient would send the merchant to
- *     restock something that was never keeping the dish down.
+ *   - **Only a base recipe can hide a dish that has one**, so only a base
+ *     recipe may be blamed for it. Blaming an addon's ingredient would send
+ *     the merchant to restock something that was never keeping the dish down.
+ *     A dish with no base recipe, stocked through its required choices
+ *     (`choice-producible.ts`), is hidden only when every size is out, so the
+ *     recipes of those choices are what holds it down.
  *   - **Only a marked dish counts.** Without `auto_disabled_at` a person made
  *     the choice, and telling them the system did it is a lie about their own
  *     menu.
  */
 
+import { createPerChoiceJudge } from '@/lib/inventory/choice-producible'
 import { evaluateStockLevel, type StockLevelInput } from '@/lib/inventory/low-stock'
 import type { MenuItem, Recipe, RecipeComponent } from '@/types/database'
 
@@ -89,12 +93,14 @@ export function explainAutoHiddenDishes(
 
   const baseRecipeIds = indexBaseRecipesByMenuItem(recipes)
   const componentsByRecipe = indexComponentsByRecipe(components)
+  const perChoice = createPerChoiceJudge(recipes, components)
 
   const dishes = hidden.map((item) => {
     // A Map keyed by id so an ingredient shared by two base recipes of the same
     // dish is named once, not twice.
     const blocking = new Map<string, string>()
-    for (const recipeId of baseRecipeIds.get(item.id) ?? []) {
+    const holding = perChoice.groupsOf(item) ? perChoice.choiceRecipeIdsOf(item) : baseRecipeIds.get(item.id) ?? []
+    for (const recipeId of holding) {
       for (const ingredientId of componentsByRecipe.get(recipeId) ?? []) {
         const name = outOfStock.get(ingredientId)
         if (name) blocking.set(ingredientId, name)

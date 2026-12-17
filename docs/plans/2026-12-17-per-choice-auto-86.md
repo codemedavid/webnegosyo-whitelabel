@@ -1,6 +1,6 @@
 # Auto-86 and stock caps for dishes stocked per choice — evidence and plan
 
-2026-12-17. Branch `feat/per-choice-auto86`, on top of `fix/recipe-per-choice-coverage` (7e93fe20). Status: **plan, waiting for the owner's OK. No product code changed.**
+2026-12-17. Branch `feat/per-choice-auto86`, on top of `fix/recipe-per-choice-coverage` (7e93fe20). Status: **built 2026-12-17 with decisions A–D as recommended (owner: "Yes, build it"); not deployed.** Results under "Proof: results".
 
 ## The question
 
@@ -84,6 +84,13 @@ The merchant app computes none of this; it reads `/api/inventory/ceilings` and `
 - `blast-radius` on `auto-86-service` (extra reads per sale); `benchmark-checklist` timing of `reconcileAuto86` on uncle-drei's real graph.
 - **Shadow:** re-run this backtest with the real new `decideAuto86` in place of the inline rule, and expect the same 5 Xin Chao drinks and nothing else.
 - `verify-webnegosyo` on sample-demo: a per-size dish drained to 0 shows the menu card sold out, every size sold out, checkout refuses, the dish hides after a stock change, and the register tile and ModifierSheet agree.
+
+## Proof: results (2026-12-17)
+
+- **Unit + property:** 19 examples (`inventory-per-choice-auto86.test.ts`), +6 service and +5 ceilings cases, 4 properties at `FC_NUM_RUNS=5000` (agreement with `findCartStockShortfalls`; equal to a frozen copy of the old `decideAuto86` for every dish that is not per-choice and for any dish without option JSON; base-recipe dish caps unchanged). Four deliberate mutations of `choice-producible.ts` were each caught. Inventory/checkout/storefront/cart/POS suites: 417 suites, 4911 tests green.
+- **Shadow (live, read-only; every write intercepted in-process):** the real `reconcileWholeMenu` old (7e93fe20) and new, side by side on the 6 stores. The only difference anywhere: xin-chao **+Avocado Coffee, Brown Coffee, Coconut Coffee, Dirty Matcha, Salted Milo**. Both versions also want Americano Coffee and Passion Fruit Juice off (the §4 gap); cafeteria's Cafe Latte re-enable is in both. Nothing else changes.
+- **Cost (benchmark-checklist):** +2 SELECTs per reconcile (recipes by dish, the per-choice dishes' option JSON), each indexed (`idx_recipes_menu_item`, `menu_items_pkey`). Measured from a laptop over the WAN, so round trips dominate: whole menu old 0.56–1.9 s (1 run) vs new 1.1–2.2 s (3 runs); one sale's reconcile old 0.33–0.79 s (1 run) vs new 0.86–1.5 s (3 runs). The delta is the two extra sequential round trips, which are a few ms each from Vercel next to the database. Not measured from production: **inconclusive** for production latency.
+- **verify-webnegosyo on sample-demo** (`.claude/skills/verify-webnegosyo/drive/per-size-auto86.spec.ts`, throwaway dish shaped like Xin Chao's: required Size group, recipes on the sizes only, stock moved through `POST /api/inventory/movement` as the demo admin): shelf 3 → both sizes open; shelf 1 → Large chip disabled, Regular open, dish still on sale with no dish cap (decision B), the Large already in the cart refused at checkout ("…(Large) is sold out", 0 order rows); shelf 0 → auto-86 hid it (`auto_disabled_at` set), menu card gone, ceilings dish cap 0, `dish-availability` answers `needs_confirmation` naming QA Size Syrup and does not switch it on; receive 5 → back on sale. Everything created was deleted; the subscription hold restored. The merchant app's own screens were not driven (it reads these two endpoints, which were): **inconclusive** for the app UI.
 
 ## Decisions for the owner
 

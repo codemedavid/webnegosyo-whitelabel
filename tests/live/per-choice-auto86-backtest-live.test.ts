@@ -377,4 +377,118 @@ liveDescribe('per-choice auto-86 backtest (live platform DB, read-only)', () => 
     if (out) fs.writeFileSync(out, JSON.stringify(result, null, 2))
     expect(Object.keys(result).length).toBeGreaterThan(0)
   }, 120_000)
+
+  test('shadow: the real reconcileWholeMenu / reconcileAuto86 with every write intercepted', async () => {
+    const { createAdminClient } = await import('@/lib/supabase/admin')
+    const { reconcileAuto86, reconcileWholeMenu } = await import('@/lib/inventory/auto-86-service')
+    // The pre-change service, when a copy is on disk (BACKTEST_OLD_SERVICE=path of
+    // `git show 7e93fe20:src/lib/inventory/auto-86-service.ts` with its auto-86 import
+    // pointed at a copy of the old auto-86.ts): run side by side for an exact diff.
+    const oldService = process.env.BACKTEST_OLD_SERVICE
+      ? await import(process.env.BACKTEST_OLD_SERVICE) as typeof import('@/lib/inventory/auto-86-service')
+      : null
+    const { judgesUncounted } = await import('@/lib/inventory/judged-shelf')
+    const admin = createAdminClient()
+
+    /**
+     * Reads pass through to the live database; a write never leaves this
+     * process. `update(...)…select('id')` answers with the ids it was aimed
+     * at, so the service reports what it WOULD have changed.
+     */
+    function shadow() {
+      const writes: Array<{ table: string; patch: unknown; ids: string[] }> = []
+      let reads = 0
+      const client = {
+        from(table: string) {
+          const real = admin.from(table as never) as unknown as Record<string, unknown>
+          const refuse = () => { throw new Error(`shadow: refused a write to ${table}`) }
+          return new Proxy(real, {
+            get(target, prop) {
+              if (prop === 'insert' || prop === 'upsert' || prop === 'delete') return refuse
+              if (prop === 'update') {
+                return (patch: unknown) => {
+                  const call = { table, patch, ids: [] as string[] }
+                  const builder = {
+                    eq: () => builder,
+                    not: () => builder,
+                    in: (column: string, values: string[]) => { if (column === 'id') call.ids = values; return builder },
+                    select: async () => { writes.push(call); return { data: call.ids.map((id) => ({ id })), error: null } },
+                  }
+                  return builder
+                }
+              }
+              if (prop === 'select') reads += 1
+              const value = target[prop as string]
+              return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value
+            },
+          })
+        },
+      }
+      return { client, writes, reads: () => reads }
+    }
+
+    const stores = (process.env.BACKTEST_STORES ?? DEFAULT_STORES.join(',')).split(',')
+    const result: Row[] = []
+    for (const slug of stores) {
+      const { data: tenant } = await admin.from('tenants').select('id, pos_stock_policy').eq('slug', slug).maybeSingle()
+      if (!tenant) continue
+      const options = { judgeUncounted: judgesUncounted(tenant.pos_stock_policy) }
+      const { data: names } = await admin.from('menu_items').select('id, name').eq('tenant_id', tenant.id)
+      const nameOf = new Map(((names ?? []) as Array<{ id: string; name: string }>).map((row) => [row.id, row.name]))
+
+      const timings: number[] = []
+      let last: Awaited<ReturnType<typeof reconcileWholeMenu>> | null = null
+      let reads = 0
+      for (let run = 0; run < 3; run += 1) {
+        const probe = shadow()
+        const started = performance.now()
+        last = await reconcileWholeMenu(probe.client, tenant.id, new Date(), options)
+        timings.push(Math.round(performance.now() - started))
+        reads = probe.reads()
+      }
+
+      // One ordinary sale's worth of ingredients: the size recipes of the first per-choice dish, if any.
+      const { data: sizeRecipes } = await admin.from('recipes').select('id').eq('tenant_id', tenant.id).eq('target_type', 'modifier_option').limit(2)
+      const { data: sizeLines } = await admin.from('recipe_components').select('inventory_item_id')
+        .in('recipe_id', ((sizeRecipes ?? []) as Array<{ id: string }>).map((row) => row.id))
+      const saleIngredients = [...new Set(((sizeLines ?? []) as Array<{ inventory_item_id: string }>).map((row) => row.inventory_item_id))]
+      const saleTimings: number[] = []
+      for (let run = 0; run < 3; run += 1) {
+        const started = performance.now()
+        await reconcileAuto86(shadow().client, tenant.id, saleIngredients, new Date(), options)
+        saleTimings.push(Math.round(performance.now() - started))
+      }
+
+      let before: Row | undefined
+      if (oldService) {
+        const probe = shadow()
+        const started = performance.now()
+        const previous = await oldService.reconcileWholeMenu(probe.client, tenant.id, new Date(), options)
+        const wholeMs = Math.round(performance.now() - started)
+        const saleStarted = performance.now()
+        await oldService.reconcileAuto86(shadow().client, tenant.id, saleIngredients, new Date(), options)
+        before = {
+          wouldDisable: previous.disabled.map((id) => nameOf.get(id) ?? id),
+          wouldReEnable: previous.reEnabled.map((id) => nameOf.get(id) ?? id),
+          wholeMenuMs: wholeMs,
+          wholeMenuSelects: probe.reads(),
+          oneSaleMs: Math.round(performance.now() - saleStarted),
+        }
+      }
+
+      result.push({
+        slug,
+        ...(before ? { before } : {}),
+        wouldDisable: (last?.disabled ?? []).map((id) => nameOf.get(id) ?? id),
+        wouldReEnable: (last?.reEnabled ?? []).map((id) => nameOf.get(id) ?? id),
+        wholeMenuMs: timings,
+        wholeMenuSelects: reads,
+        oneSaleIngredients: saleIngredients.length,
+        oneSaleMs: saleTimings,
+      })
+    }
+    const out = process.env.BACKTEST_SHADOW_OUT
+    if (out) fs.writeFileSync(out, JSON.stringify(result, null, 2))
+    expect(result.length).toBeGreaterThan(0)
+  }, 600_000)
 })

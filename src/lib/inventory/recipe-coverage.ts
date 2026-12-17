@@ -16,7 +16,7 @@
  * want the same answers and must not compute them differently.
  */
 
-import { normalizeModifierGroups } from '@/lib/modifier-groups'
+import { normalizeModifierGroups, type ModifierSource } from '@/lib/modifier-groups'
 import type { InventoryItem, MenuItem, ModifierGroup, Recipe, RecipeComponent } from '@/types/database'
 
 export interface RecipeCoverageRow {
@@ -120,8 +120,12 @@ export function stockedChoiceIdsByDish(
   return byDish
 }
 
-/** The option JSON of a dish: enough to tell its groups and which are required. */
-export type DishOptionSource = Pick<MenuItem, 'modifier_groups' | 'variation_types' | 'variations' | 'addons'>
+/**
+ * The option JSON of a dish: enough to tell its groups and which are required.
+ * Any of it may be missing (a narrow read, an older dish), which reads as "no
+ * groups" exactly as `normalizeModifierGroups` treats it.
+ */
+export type DishOptionSource = ModifierSource
 
 export interface DishChoiceCoverage {
   /** Required choices whose own recipe lists an ingredient, menu order. */

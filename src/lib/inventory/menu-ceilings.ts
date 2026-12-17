@@ -17,6 +17,7 @@ import {
   resolveProducibleUnits,
   type OptionStockCeilings,
 } from '@/lib/inventory/producible'
+import { createPerChoiceJudge } from '@/lib/inventory/choice-producible'
 import { readTenantStockGraph, type TenantStockGraph } from '@/lib/inventory/stock-graph-read'
 import type { StockOptionCatalogItem } from '@/lib/inventory/option-stock'
 
@@ -27,7 +28,11 @@ export type { OptionStockCeilings }
 
 /** Everything a storefront needs to know about what the kitchen can make. */
 export interface MenuStockAvailability {
-  /** Per dish, plain (base recipe only). */
+  /**
+   * Per dish, plain (base recipe only). A dish with no base recipe that is
+   * stocked through its required choices is 0 when no size can be made and
+   * absent otherwise: its sizes carry their own counts in `options`.
+   */
   dishes: MenuStockCeilings
   /**
    * Per dish, per option carrying its own recipe: how many of the dish can be
@@ -49,7 +54,7 @@ function simpleStockOptionIds(catalog: readonly StockOptionCatalogItem[]): Set<s
 function dishCeilings(graph: TenantStockGraph): MenuStockCeilings {
   const ceilings = new Map<string, number>()
 
-  // Only base recipes carry a dish ceiling, matching auto-86: an ingredient
+  // A base recipe carries the dish ceiling, matching auto-86: an ingredient
   // used solely by an option or addon leaves the dish sellable in its other
   // configurations — that option gets its own ceiling instead.
   for (const recipe of graph.recipes) {
@@ -67,6 +72,16 @@ function dishCeilings(graph: TenantStockGraph): MenuStockCeilings {
     if (units === null) continue // Empty shell, or nothing judgeable in it.
 
     ceilings.set(recipe.menu_item_id, units)
+  }
+
+  // A dish with no base recipe, stocked through its required choices: sold out
+  // when every size is, the same verdict auto-86 hides it on. Never a count —
+  // the register adds every line of a dish against one number, so "the best
+  // size's count" would refuse 3 × 16 oz + 3 × 22 oz that the shelf covers.
+  const perChoice = createPerChoiceJudge(graph.recipes, graph.components)
+  for (const item of graph.dishOptions ?? []) {
+    if (ceilings.has(item.id)) continue
+    if (perChoice.judge(item, graph.shelf, graph.units)?.canBeMade === false) ceilings.set(item.id, 0)
   }
 
   return ceilings

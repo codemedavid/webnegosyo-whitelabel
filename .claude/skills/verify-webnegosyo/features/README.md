@@ -42,3 +42,4 @@ Each file: H1 + one paragraph, then `Sub-features`, `How to get to it (user POV)
 - [Admin order delivery card](./admin-delivery-card.md) — edit delivery details, send pin link, public pin page.
 - [Admin sales reports](./admin-sales-reports.md) — overview + breakdowns, numbers = database.
 - [Security headers](./security-headers.md) — baseline headers and CSP-Report-Only on every response; no violations that would block.
+- Per-size auto-86 (no feature file; the spec is the recipe): `drive/per-size-auto86.spec.ts`, desktop only. Builds a throwaway dish with a required Size group and recipes on the sizes only, moves stock through `POST /api/inventory/movement` as the demo admin, checks size chips, checkout refusal, auto-86 hide/return, ceilings and `dish-availability`, then deletes all of it. Draining to 0 raises one out-of-stock alert (one push to the demo owner). Lifts/restores the subscription hold itself.

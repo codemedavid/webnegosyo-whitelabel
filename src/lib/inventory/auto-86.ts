@@ -20,23 +20,35 @@
  * checkout would sell it. An ingredient left OFF the shelf the caller hands in
  * — never counted, inactive, unconvertible — has no opinion, exactly as there.
  *
- * **Only a base recipe can 86 an item.** An ingredient used solely by a
- * variation option, modifier option, or addon leaves the item sellable in its
- * other configurations, and pulling the whole item would cost the merchant
- * sales they could still have made. The narrower fix — disabling just the
- * option — needs per-option availability that does not exist yet.
+ * **Only a base recipe can 86 an item that has one.** An ingredient used
+ * solely by a variation option, modifier option, or addon leaves the item
+ * sellable in its other configurations, and pulling the whole item would cost
+ * the merchant sales they could still have made. That option is shown sold
+ * out on its own instead (`resolveOptionCeilings`).
+ *
+ * **A dish with NO base recipe, stocked through its required choices**
+ * (Size 16 oz / 22 oz each carrying the ingredients, 2026-12-17) comes off
+ * only when no on-sale choice can make a serving — every size is out. One
+ * size out leaves the dish on, with that size sold out. The rule is shared
+ * with the dish cap and the hand switch: `choice-producible.ts`.
  *
  * There is deliberately no cascade through prep items: a prep item is stocked
  * in its own right and depletes as an ordinary component, so when it runs out
  * it arrives here as an out-of-stock ingredient on its own account.
  */
 
+import { createPerChoiceJudge } from '@/lib/inventory/choice-producible'
 import { resolveProducibleUnits, type ProducibleStock } from '@/lib/inventory/producible'
+import type { DishOptionSource } from '@/lib/inventory/recipe-coverage'
 import type { InventoryUnit } from '@/lib/inventory/unit-conversion'
 import type { Recipe, RecipeComponent } from '@/types/database'
 
-/** The slice of a menu item the decision depends on. */
-export interface Auto86Dish {
+/**
+ * The slice of a menu item the decision depends on. The option JSON is needed
+ * only for a dish stocked through its choices; without it the dish is judged
+ * on its base recipe alone, as before.
+ */
+export interface Auto86Dish extends DishOptionSource {
   id: string
   is_available: boolean
   /** Set when THIS system took the dish off; only those are ever put back. */
@@ -61,10 +73,11 @@ function isSnoozed(dish: Auto86Dish, nowMs: number): boolean {
 /**
  * What to do with each dish, given its base recipe and the judged shelf.
  *
- * `recipes` may hold any recipes; only base (`menu_item`) recipes are read, so
- * an ingredient only an option or add-on uses never 86es the whole dish — the
- * dish is still sellable in its other configurations. `shelf` must already
- * exclude ingredients that have no opinion (never counted, unknown units).
+ * `recipes` may hold any recipes. A dish with a base recipe is judged on it
+ * alone, so an ingredient only an option or add-on uses never 86es the whole
+ * dish. A dish whose ingredients live only on its required choices is judged
+ * on those (`createPerChoiceJudge`). `shelf` must already exclude ingredients
+ * that have no opinion (never counted, unknown units).
  */
 export function decideAuto86(
   dishes: readonly Auto86Dish[],
@@ -75,12 +88,15 @@ export function decideAuto86(
   nowMs: number,
 ): Auto86Decision {
   const baseRecipes = recipes.filter((recipe) => recipe.target_type === 'menu_item' && Boolean(recipe.menu_item_id))
+  const perChoice = createPerChoiceJudge(recipes, components)
   const disable: string[] = []
   const reEnable: string[] = []
 
   for (const dish of dishes) {
-    const canMake = resolveProducibleUnits({ menuItemId: dish.id }, baseRecipes, components, shelf, units)
-    const cannotBeMade = canMake === 0
+    const verdict = perChoice.judge(dish, shelf, units)
+    const cannotBeMade = verdict
+      ? !verdict.canBeMade
+      : resolveProducibleUnits({ menuItemId: dish.id }, baseRecipes, components, shelf, units) === 0
 
     if (dish.is_available) {
       if (cannotBeMade && !isSnoozed(dish, nowMs)) disable.push(dish.id)

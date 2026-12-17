@@ -182,3 +182,89 @@ describe('reconcileAuto86', () => {
     expect(writes).toHaveLength(0)
   })
 })
+
+describe('reconcileAuto86 — a dish stocked per size (no base recipe)', () => {
+  const sizeGroups = (minSelect = 1) => [{
+    id: 'g-size', name: 'Size', display_order: 0, min_select: minSelect, max_select: 1,
+    options: [{ id: 'o-16', name: '16 oz', price_modifier: 0, display_order: 0 }, { id: 'o-22', name: '22 oz', price_modifier: 0, display_order: 1 }],
+  }]
+  function sizeRecipe(id: string, menuItemId: string, optionId: string) {
+    return { ...base(id, menuItemId), target_type: 'modifier_option', modifier_option_id: optionId }
+  }
+  const tables = (overrides: Record<string, object[]> = {}) => ({
+    recipe_components: [line('r16', 'coffee', 2), line('r22', 'coffee', 3)],
+    recipes: [sizeRecipe('r16', 'brown', 'o-16'), sizeRecipe('r22', 'brown', 'o-22')],
+    inventory_items: [ingredient('coffee', 1)],
+    inventory_units: [PIECE],
+    menu_items: [menuItem('brown', { modifier_groups: sizeGroups() })],
+    ...overrides,
+  })
+
+  it('hides it when its size ingredient moves and no size can be made', async () => {
+    const { client, writes } = clientWith(tables())
+    const { reconcileAuto86 } = await load()
+
+    expect(await reconcileAuto86(client, TENANT, ['coffee'], NOW)).toEqual({ disabled: ['brown'], reEnabled: [] })
+    expect(writes[0].filters).toEqual(expect.arrayContaining([['eq', 'tenant_id', TENANT], ['eq', 'is_available', true]]))
+  })
+
+  it('keeps it while the small size can still be made', async () => {
+    const { client, writes } = clientWith(tables({ inventory_items: [ingredient('coffee', 2)] }))
+    const { reconcileAuto86 } = await load()
+
+    expect(await reconcileAuto86(client, TENANT, ['coffee'], NOW)).toEqual({ disabled: [], reEnabled: [] })
+    expect(writes).toHaveLength(0)
+  })
+
+  it('brings back a dish it hid once a size can be made', async () => {
+    const { client } = clientWith(tables({
+      inventory_items: [ingredient('coffee', 5)],
+      menu_items: [menuItem('brown', { modifier_groups: sizeGroups(), is_available: false, auto_disabled_at: '2026-12-16T00:00:00.000Z' })],
+    }))
+    const { reconcileAuto86 } = await load()
+
+    expect(await reconcileAuto86(client, TENANT, ['coffee'], NOW)).toEqual({ disabled: [], reEnabled: ['brown'] })
+  })
+
+  it('does not judge a dish WITH a base recipe because an ingredient only its sizes use moved', async () => {
+    const { client, writes } = clientWith(tables({
+      recipes: [base('rb', 'brown'), sizeRecipe('r16', 'brown', 'o-16'), sizeRecipe('r22', 'brown', 'o-22')],
+      recipe_components: [line('rb', 'cup'), line('r16', 'coffee', 2), line('r22', 'coffee', 3)],
+      inventory_items: [ingredient('coffee', 0), ingredient('cup', 0)],
+    }))
+    const { reconcileAuto86 } = await load()
+
+    // The cup (base) is empty too, but no base ingredient moved: unchanged from before, nothing judged.
+    expect(await reconcileAuto86(client, TENANT, ['coffee'], NOW)).toEqual({ disabled: [], reEnabled: [] })
+    expect(writes).toHaveLength(0)
+  })
+
+  it('does not judge a dish whose size recipes sit in an optional group', async () => {
+    const { client, writes } = clientWith(tables({
+      inventory_items: [ingredient('coffee', 0)],
+      menu_items: [menuItem('brown', { modifier_groups: sizeGroups(0) })],
+    }))
+    const { reconcileAuto86 } = await load()
+
+    expect(await reconcileAuto86(client, TENANT, ['coffee'], NOW)).toEqual({ disabled: [], reEnabled: [] })
+    expect(writes).toHaveLength(0)
+  })
+
+  it('never reads another store’s size recipes or dishes', async () => {
+    const { client, writes } = clientWith(tables({
+      recipes: [
+        sizeRecipe('r16', 'brown', 'o-16'), sizeRecipe('r22', 'brown', 'o-22'),
+        { ...sizeRecipe('rx', 'brown', 'o-99'), tenant_id: 'tenant-2' },
+      ],
+      menu_items: [
+        menuItem('brown', { modifier_groups: sizeGroups(), tenant_id: 'tenant-2' }),
+      ],
+      inventory_items: [ingredient('coffee', 0)],
+    }))
+    const { reconcileAuto86 } = await load()
+
+    // The only dish row belongs to another store: nothing is judged or written.
+    expect(await reconcileAuto86(client, TENANT, ['coffee'], NOW)).toEqual({ disabled: [], reEnabled: [] })
+    expect(writes).toHaveLength(0)
+  })
+})
