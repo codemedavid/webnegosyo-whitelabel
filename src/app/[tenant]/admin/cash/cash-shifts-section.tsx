@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { asCashRpcClient, type CashResult } from '@/lib/cash/cash-rpc'
 import type { CashPageContext } from '@/lib/cash/cash-page'
-import { listRemittances, REMITTANCE_STATUSES, type Remittance } from '@/lib/cash/remittances'
+import { listShiftRemittances, REMITTANCE_STATUSES, type Remittance } from '@/lib/cash/remittances'
 import { listServicePeriods, type ServicePeriod } from '@/lib/cash/service-periods'
 import { readCountAttempts } from '@/lib/cash/shift-counts'
 import { readShiftSales, type ShiftSalesReport } from '@/lib/cash/shift-sales'
@@ -46,14 +46,18 @@ async function readPeriodsOrEmpty(db: SupabaseClient, tenantId: string): Promise
 }
 
 /** The day's end-of-shift remittances by shift. Advisory: the table opens without them. */
-async function readShiftRemittances(db: SupabaseClient, context: CashPageContext): Promise<Map<string, Remittance>> {
+async function readShiftRemittances(
+  db: SupabaseClient,
+  context: CashPageContext,
+  shiftIds: readonly string[],
+): Promise<Map<string, Remittance>> {
+  if (shiftIds.length === 0) return new Map()
   try {
-    const list = await listRemittances(db, {
+    const list = await listShiftRemittances(db, {
       tenantId: context.tenantId,
       statuses: REMITTANCE_STATUSES,
-      businessDay: context.period.from === context.period.to ? context.period.from : null,
-      businessDays: { from: context.period.from, to: context.period.to },
       outletId: context.outletId,
+      shiftIds,
     })
     return new Map(list.filter((row) => row.kind === 'shift' && row.shiftId).map((row) => [row.shiftId as string, row]))
   } catch (error) {
@@ -98,7 +102,7 @@ export async function CashShiftsSection({ context, isPlatformBackend }: { contex
   const [periods, sales, remittances, countAttempts] = await Promise.all([
     readPeriodsOrEmpty(db, context.tenantId),
     readSalesFor(db, shifts),
-    readShiftRemittances(db, context),
+    readShiftRemittances(db, context, shifts.map((shift) => shift.id)),
     readCountAttempts(db, shifts.map((shift) => shift.id)),
   ])
   const rows = buildShiftRows(shifts, {

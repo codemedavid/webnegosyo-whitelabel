@@ -124,6 +124,13 @@ describe('stepping', () => {
     expect(stepPickerPeriod(today, -1)).toEqual({ preset: 'yesterday', from: null, to: null })
     expect(stepPickerPeriod(today, 1)).toBeNull()
   })
+  it('today on the 1st steps to yesterday, not to last month', () => {
+    const firstOfMonth = { from: '2026-12-01', to: '2026-12-01', today: '2026-12-01' }
+    expect(stepPickerPeriod(firstOfMonth, -1)).toEqual({ preset: 'yesterday', from: null, to: null })
+    expect(stepPickerPeriod({ from: '2026-11-01', to: '2026-11-01', today: '2026-12-17' }, -1)).toEqual({
+      preset: 'custom', from: '2026-10-31', to: '2026-10-31',
+    })
+  })
   it('a month moves a month', () => {
     const thisMonth = { from: '2026-12-01', to: '2026-12-17', today: '2026-12-17' }
     expect(stepPickerPeriod(thisMonth, -1)).toEqual({ preset: 'last_month', from: null, to: null })

@@ -51,6 +51,7 @@ export function PeriodPicker({
           : null
       }
       nameRange={(from, to) => namePickedDays(from, to, period.today)}
+      panelAlign="end"
       testId={testId}
       className={className}
     />

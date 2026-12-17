@@ -4,6 +4,7 @@ import { readPaged } from '@/lib/assistant/data/paged'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { OrderStatusEvent } from './order-event'
 import { summarizeShiftCashMoves, type ShiftCashMove, type ShiftCashMoveRow, type ShiftPayOut } from './shift-cash-moves'
+import { readAllRows, type PageResponse } from '@/platform/db/read-all-rows'
 
 /**
  * What the staff pages read, in one place.
@@ -194,6 +195,9 @@ export interface StaffShiftQuery {
   outletId?: string
 }
 
+/** More drawers than a 93-day range of a busy store holds. */
+const MAX_SHIFT_ROWS = 5000
+
 const SHIFT_COLUMNS =
   'id, outlet_id, staff_user_id, staff_name, status, opening_float, expected_cash, closing_count, note, opened_at, closed_at, drawer_name, is_zero_balance, closed_by_name, business_day, variance_reason, shift_cash_movements(kind, amount, reason, recorded_by_name, created_at, expenses(status, expense_categories(name)))'
 
@@ -210,23 +214,31 @@ export async function readStaffShiftsAs(
   tenantId: string,
   query: StaffShiftQuery,
 ): Promise<StaffShiftRecord[]> {
-  let request = client.from('staff_shifts').select(SHIFT_COLUMNS).eq('tenant_id', tenantId)
-
-  if (query.openOnly) {
-    request = request.eq('status', 'open')
-  } else if (query.shiftIds) {
-    request = request.in('id', [...query.shiftIds])
-  } else if (query.fromDay && query.toDay) {
-    request = request.gte('business_day', query.fromDay).lte('business_day', query.toDay)
-  } else {
-    request = request.or(`closed_at.is.null,closed_at.gte.${query.sinceIso}`)
+  const page = (from: number, to: number) => {
+    let request = client.from('staff_shifts').select(SHIFT_COLUMNS).eq('tenant_id', tenantId)
+    if (query.openOnly) {
+      request = request.eq('status', 'open')
+    } else if (query.shiftIds) {
+      request = request.in('id', [...query.shiftIds])
+    } else if (query.fromDay && query.toDay) {
+      request = request.gte('business_day', query.fromDay).lte('business_day', query.toDay)
+    } else {
+      request = request.or(`closed_at.is.null,closed_at.gte.${query.sinceIso}`)
+    }
+    if (query.staffUserId) request = request.eq('staff_user_id', query.staffUserId)
+    if (query.outletId) request = request.eq('outlet_id', query.outletId)
+    return request
+      .order('opened_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to) as unknown as PromiseLike<PageResponse<ShiftRow>>
   }
-  if (query.staffUserId) request = request.eq('staff_user_id', query.staffUserId)
-  if (query.outletId) request = request.eq('outlet_id', query.outletId)
 
-  const { data, error } = await request.order('opened_at', { ascending: false }).limit(500)
-  if (error) throw new Error(error.message)
-  return ((data ?? []) as unknown as ShiftRow[]).map(toStaffShift)
+  // Paged: a 93-day range of a busy store passes one response's 1,000 rows.
+  const result = await readAllRows<ShiftRow>(page, { maxRows: MAX_SHIFT_ROWS, pageSize: 500 })
+  if (result.ok) return result.rows.map(toStaffShift)
+  if (result.reason === 'error') throw new Error(result.error.message)
+  console.warn('[staff] more drawers than one page shows; showing the newest', result.maxRows)
+  return result.rows.map(toStaffShift)
 }
 
 /**

@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { DrawerDay } from '@/lib/staff-activity/drawer-report'
-import { drawerLabelOf } from '@/lib/staff-activity/drawer-report'
+import { drawerLabelOf, wholeDayVerdict } from '@/lib/staff-activity/drawer-report'
 import { judgeShift } from '@/lib/staff-activity/shift-summary'
 import { formatMoney, shiftTimesLabel } from '@/components/admin/cash/cash-format'
 import { DrawerVerdictPill } from './drawer-report-view'
@@ -56,12 +56,8 @@ export function StaffDrawerList({ days, salesCents, selected, drawerHref, wholeD
       {days.map(({ businessDay, shifts }) => {
         const isMulti = shifts.length > 1
         const wholeKey = `day:${businessDay}`
-        const closed = shifts.filter((shift) => shift.status !== 'open')
-        const counted = closed.map(judgeShift).filter((verdict) => verdict.variance !== null)
-        const openCount = shifts.length - closed.length
-        const netCents = Math.round(counted.reduce((sum, verdict) => sum + (verdict.variance ?? 0), 0) * 100)
-        const wholeVerdict =
-          openCount === shifts.length ? 'open' : netCents === 0 ? 'balanced' : netCents < 0 ? 'short' : 'over'
+        const openCount = shifts.filter((shift) => shift.status === 'open').length
+        const whole = wholeDayVerdict(shifts)
         const wholeSales = salesText(shifts.map((shift) => shift.id))
 
         return (
@@ -82,10 +78,10 @@ export function StaffDrawerList({ days, salesCents, selected, drawerHref, wholeD
                   <p className="font-bold text-wn-ink">Whole day · {shifts.length} drawers</p>
                   <p className="text-[13px] text-wn-stone">
                     {[wholeSales, openCount > 0 ? `${openCount} still open` : null].filter(Boolean).join(' · ') ||
-                      'Both drawers added up'}
+                      `${shifts.length} drawers added up`}
                   </p>
                 </div>
-                <DrawerVerdictPill verdict={wholeVerdict} varianceCents={netCents} />
+                <DrawerVerdictPill verdict={whole.verdict} varianceCents={whole.varianceCents} />
                 <ChevronRight className="size-4 text-wn-stone" aria-hidden />
               </Link>
             )}

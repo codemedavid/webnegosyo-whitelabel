@@ -248,6 +248,26 @@ function verdictFromVariance(varianceCents: number): ShiftVerdictKind {
   return varianceCents < 0 ? 'short' : 'over'
 }
 
+function verdictOfParts(parts: readonly Pick<DrawerPart, 'verdict' | 'varianceCents'>[]): {
+  verdict: ShiftVerdictKind
+  varianceCents: number | null
+} {
+  if (parts.some((part) => part.verdict === 'open')) return { verdict: 'open', varianceCents: null }
+  if (parts.some((part) => part.verdict === 'uncounted')) return { verdict: 'uncounted', varianceCents: null }
+  const varianceCents = parts.reduce((sum, part) => sum + (part.varianceCents ?? 0), 0)
+  return { verdict: verdictFromVariance(varianceCents), varianceCents }
+}
+
+/** One day's drawers as one verdict: open while any is open, not counted while any closed one has no count. */
+export function wholeDayVerdict(shifts: readonly StaffShiftRecord[]): { verdict: ShiftVerdictKind; varianceCents: number | null } {
+  return verdictOfParts(
+    shifts.map((shift) => {
+      const judged = judgeShift(shift)
+      return { verdict: judged.kind, varianceCents: toCents(judged.variance) }
+    }),
+  )
+}
+
 function partOf(shift: StaffShiftRecord): DrawerPart {
   const verdict = judgeShift(shift)
   const money = moneyOf(shift, null)
@@ -313,19 +333,15 @@ export function buildWholeDayReport(
     cashSalesCents: sumKnown(moneys.map((m) => m.cashSalesCents)),
   }
 
-  let verdict: ShiftVerdictKind
-  let varianceCents: number | null = null
-  if (parts.some((part) => part.verdict === 'open')) verdict = 'open'
-  else if (parts.some((part) => part.verdict === 'uncounted')) verdict = 'uncounted'
-  else {
-    varianceCents = parts.reduce((sum, part) => sum + (part.varianceCents ?? 0), 0)
-    verdict = verdictFromVariance(varianceCents)
-  }
+  const { verdict, varianceCents } = verdictOfParts(parts)
 
   const salesLists = ordered.map((shift) => salesByShift.get(shift.id) ?? null)
   const allSales = salesLists.every((sales) => sales !== null)
   const anyOpen = ordered.some((shift) => !shift.closedAt)
-  const last = ordered[ordered.length - 1]
+  const latestClose = ordered.reduce<string | null>(
+    (latest, shift) => (shift.closedAt && (!latest || shift.closedAt > latest) ? shift.closedAt : latest),
+    null,
+  )
 
   return {
     kind: 'whole_day',
@@ -334,7 +350,7 @@ export function buildWholeDayReport(
     title: `Whole day · ${ordered.length} ${ordered.length === 1 ? 'drawer' : 'drawers'}`,
     businessDay: drawerDayOf(ordered[0]),
     openedAt: ordered[0].openedAt,
-    closedAt: anyOpen ? null : last.closedAt,
+    closedAt: anyOpen ? null : latestClose,
     verdict,
     varianceCents,
     expectedCents: money.expectedCents,

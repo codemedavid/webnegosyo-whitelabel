@@ -70,6 +70,8 @@ export default async function AdminStaffPage({ params, searchParams }: StaffPage
   const untilIso = new Date(window.endMs - 1).toISOString()
   const linkQuery = withPickerQuery(new URLSearchParams(), queryOf(period), 'today').toString()
 
+  // A branch admin's drawers are read for their branch only, so other branches can't crowd them out.
+  const shiftOutlet = isBranchAdmin ? (branchOutletId ?? undefined) : undefined
   const [staffResult, outletRows, seatLimit, activity, shifts, openShifts] = await Promise.all([
     listStaffAction(tenant.id),
     supabase
@@ -87,11 +89,11 @@ export default async function AdminStaffPage({ params, searchParams }: StaffPage
       console.error('[staff] activity unavailable', error)
       return null
     }),
-    loadStaffShifts(tenant.id, { sinceIso, fromDay: period.from, toDay: period.to }).catch((error: unknown) => {
+    loadStaffShifts(tenant.id, { sinceIso, fromDay: period.from, toDay: period.to, outletId: shiftOutlet }).catch((error: unknown) => {
       console.error('[staff] shifts unavailable', error)
       return [] as Awaited<ReturnType<typeof loadStaffShifts>>
     }),
-    loadStaffShifts(tenant.id, { sinceIso, openOnly: true }).catch((error: unknown) => {
+    loadStaffShifts(tenant.id, { sinceIso, openOnly: true, outletId: shiftOutlet }).catch((error: unknown) => {
       console.error('[staff] open drawers unavailable', error)
       return [] as Awaited<ReturnType<typeof loadStaffShifts>>
     }),

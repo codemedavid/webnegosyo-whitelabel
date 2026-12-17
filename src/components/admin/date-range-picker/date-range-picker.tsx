@@ -60,6 +60,8 @@ export interface DateRangePickerProps {
   onPick?: (query: PickedQuery) => void
   /** Names a picked range as a preset when it is one (e.g. one day = Today). */
   nameRange?: (from: string, to: string) => string
+  /** Which edge the desktop panel lines up with: 'end' for a picker at the right of a header. */
+  panelAlign?: 'start' | 'end'
   className?: string
   testId?: string
 }
@@ -96,6 +98,7 @@ export function DateRangePicker({
   step = null,
   onPick,
   nameRange,
+  panelAlign = 'start',
   className,
   testId = 'date-range-picker',
 }: DateRangePickerProps) {
@@ -175,6 +178,7 @@ export function DateRangePicker({
             go(named === 'custom' ? { preset: 'custom', from: pickedFrom, to: pickedTo } : { preset: named, from: null, to: null })
           }}
           onClose={() => setIsOpen(false)}
+          align={panelAlign}
           testId={testId}
         />
       )}
@@ -227,10 +231,11 @@ interface PickerPanelProps {
   onPreset: (key: string) => void
   onApply: (from: string, to: string) => void
   onClose: () => void
+  align: 'start' | 'end'
   testId: string
 }
 
-function PickerPanel({ presets, preset, from, to, today, maxDays, earliest, onPreset, onApply, onClose, testId }: PickerPanelProps) {
+function PickerPanel({ presets, preset, from, to, today, maxDays, earliest, onPreset, onApply, onClose, align, testId }: PickerPanelProps) {
   const [selection, setSelection] = useState<DaySelection>({ from, to: from === to ? null : to, editing: 'from' })
   const [isCustom, setIsCustom] = useState(preset === 'custom')
   // The right-hand month: the month of the last day picked.
@@ -255,7 +260,10 @@ function PickerPanel({ presets, preset, from, to, today, maxDays, earliest, onPr
         role="dialog"
         aria-label="Pick dates"
         data-testid={`${testId}-panel`}
-        className="fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] overflow-y-auto rounded-t-2xl bg-white pb-4 shadow-2xl md:absolute md:inset-x-auto md:bottom-auto md:left-0 md:top-[calc(100%+8px)] md:flex md:w-[760px] md:max-w-[calc(100vw-2rem)] md:overflow-visible md:rounded-2xl md:pb-0 md:ring-1 md:ring-border"
+        className={cn(
+          'fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] overflow-y-auto rounded-t-2xl bg-white pb-4 shadow-2xl md:absolute md:inset-x-auto md:bottom-auto md:top-[calc(100%+8px)] md:flex md:w-[760px] md:max-w-[calc(100vw-2rem)] md:overflow-visible md:rounded-2xl md:pb-0 md:ring-1 md:ring-border',
+          align === 'end' ? 'md:right-0' : 'md:left-0',
+        )}
       >
         <div className="flex items-center px-4 pt-3 md:hidden">
           <h2 className="flex-1 text-[17px] font-bold text-wn-ink">Dates</h2>

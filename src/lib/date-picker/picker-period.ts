@@ -90,10 +90,16 @@ function first(value: string | string[] | undefined): string | null {
   return trimmed === '' ? null : trimmed
 }
 
+/** The calendar day of a UTC midnight, as a day key. Pure date arithmetic, no time zone. */
+function dayKeyOfUtc(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
+}
+
 export function isDayKey(value: string | null | undefined): value is string {
   if (!value || !DAY_KEY.test(value)) return false
   const parsed = new Date(`${value}T00:00:00.000Z`)
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+  return !Number.isNaN(parsed.getTime()) && dayKeyOfUtc(parsed) === value
 }
 
 function toMs(dayKey: string): number {
@@ -101,7 +107,7 @@ function toMs(dayKey: string): number {
 }
 
 export function addDays(dayKey: string, days: number): string {
-  return new Date(toMs(dayKey) + days * DAY_MS).toISOString().slice(0, 10)
+  return dayKeyOfUtc(new Date(toMs(dayKey) + days * DAY_MS))
 }
 
 export function daysBetween(from: string, to: string): number {
@@ -116,8 +122,7 @@ function firstOfMonth(dayKey: string): string {
 export function shiftMonth(dayKey: string, months: number): string {
   const year = Number(dayKey.slice(0, 4))
   const month = Number(dayKey.slice(5, 7)) - 1 + months
-  const date = new Date(Date.UTC(year, month, 1))
-  return date.toISOString().slice(0, 10)
+  return dayKeyOfUtc(new Date(Date.UTC(year, month, 1)))
 }
 
 function lastOfMonth(dayKey: string): string {
@@ -240,6 +245,8 @@ export function resolvePickerPeriod(
 }
 
 function isWholeMonths(from: string, to: string, today: string): boolean {
+  // Today alone on the 1st is one day, not "this month": it steps to yesterday.
+  if (from === to && to !== lastOfMonth(to)) return false
   return from === firstOfMonth(from) && (to === lastOfMonth(to) || to === today)
 }
 

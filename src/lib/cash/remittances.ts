@@ -147,8 +147,6 @@ interface ListQuery {
   statuses: readonly RemittanceStatus[]
   /** One business day, or null = any day (the inbox). */
   businessDay: string | null
-  /** Instead of one day: business days `from`..`to`, inclusive. */
-  businessDays?: { from: string; to: string }
   /** null = every branch the caller reaches. */
   outletId: string | null
 }
@@ -157,11 +155,45 @@ interface ListQuery {
 export async function listRemittances(db: SupabaseClient, query: ListQuery): Promise<Remittance[]> {
   let request = db.from('cash_remittances').select(COLUMNS).eq('tenant_id', query.tenantId).in('status', [...query.statuses])
   if (query.businessDay) request = request.eq('business_day', query.businessDay)
-  else if (query.businessDays) request = request.gte('business_day', query.businessDays.from).lte('business_day', query.businessDays.to)
   if (query.outletId) request = request.eq('outlet_id', query.outletId)
   const { data, error } = await request.order('created_at', { ascending: false }).limit(LIST_LIMIT)
   if (error) throw new Error(`Could not read the remittances: ${error.message}`)
   return (data ?? []).map(parseRemittance)
+}
+
+/** PostgREST keeps `in (…)` lists short. */
+const SHIFT_IDS_PER_READ = 100
+
+/**
+ * The end-of-shift remittances of these shifts, newest first, however many
+ * days they span (a long Cash > Shifts range would overflow the inbox cap).
+ */
+export async function listShiftRemittances(
+  db: SupabaseClient,
+  query: { tenantId: string; statuses: readonly RemittanceStatus[]; outletId: string | null; shiftIds: readonly string[] },
+): Promise<Remittance[]> {
+  const ids = [...new Set(query.shiftIds)]
+  const chunks = Array.from({ length: Math.ceil(ids.length / SHIFT_IDS_PER_READ) }, (_, index) =>
+    ids.slice(index * SHIFT_IDS_PER_READ, (index + 1) * SHIFT_IDS_PER_READ),
+  )
+  const answers = await Promise.all(
+    chunks.map((chunk) => {
+      let request = db
+        .from('cash_remittances')
+        .select(COLUMNS)
+        .eq('tenant_id', query.tenantId)
+        .in('status', [...query.statuses])
+        .in('shift_id', chunk)
+      if (query.outletId) request = request.eq('outlet_id', query.outletId)
+      return request.order('created_at', { ascending: false }).limit(chunk.length * 4)
+    }),
+  )
+  const rows: Remittance[] = []
+  for (const { data, error } of answers) {
+    if (error) throw new Error(`Could not read the remittances: ${error.message}`)
+    rows.push(...(data ?? []).map(parseRemittance))
+  }
+  return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
 export const REMITTANCE_FORBIDDEN_MESSAGE = 'Only the owner or someone who handles cash can receive this.'

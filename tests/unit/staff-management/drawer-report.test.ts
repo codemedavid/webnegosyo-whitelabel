@@ -10,6 +10,7 @@ import {
   drawerLabelOf,
   groupDrawersByDay,
   mergePayments,
+  wholeDayVerdict,
   type DrawerSales,
 } from '@/lib/staff-activity/drawer-report'
 import { drawerSalesTotal, toDrawerSales } from '@/lib/staff-activity/drawer-sales'
@@ -149,6 +150,18 @@ describe('Whole day', () => {
       { label: 'Cash', cents: 1_020_000, count: 30, isCash: true },
       { label: 'GCash', cents: 580_000, count: 14, isCash: false },
     ])
+  })
+
+  it('closes at the latest close, even when an earlier drawer closed last', () => {
+    const late = { ...morning, closedAt: '2026-12-17T15:30:00.000Z' }
+    expect(buildWholeDayReport([late, evening], new Map()).closedAt).toBe('2026-12-17T15:30:00.000Z')
+  })
+
+  it('the list line gives the same verdict as the report', () => {
+    expect(wholeDayVerdict([morning, evening])).toEqual({ verdict: 'over', varianceCents: 2_000 })
+    const open = { ...evening, status: 'open' as const, closedAt: null, expectedCash: null, closingCount: null }
+    expect(wholeDayVerdict([morning, open])).toEqual({ verdict: 'open', varianceCents: null })
+    expect(wholeDayVerdict([morning, { ...evening, closingCount: null }])).toEqual({ verdict: 'uncounted', varianceCents: null })
   })
 
   it('needs at least one drawer', () => {
