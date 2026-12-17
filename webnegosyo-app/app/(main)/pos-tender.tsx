@@ -53,7 +53,7 @@ import { staleBackendMessage } from "../../lib/stale-backend";
 import { serviceChargeArgFor } from "../../lib/convex-service-charge-arg";
 import { resolveRegisterOutlet } from "../../lib/register-outlet";
 import { useBranchContextStore } from "../../stores/branch-context-store";
-import { buildPosStockItems } from "../../lib/pos-stock";
+import { buildPosStockItems, withPosInventorySelections } from "../../lib/pos-stock";
 import {
   clearanceLines,
   gateSaleStock,
@@ -699,12 +699,14 @@ export default function PosTenderScreen() {
       });
       const isPlatform = backend === "platform";
       const isPaidNow = tender !== null || split !== null;
+      const stockItems = buildPosStockItems(lines);
+      const customerDataWithSelections = withPosInventorySelections(rest.customerData, stockItems);
       // The server's stock check (block stores): the same lines the stock
       // deduction will spend, and the id it binds its answer to.
-      const stockLines = clearanceLines(buildPosStockItems(lines));
+      const stockLines = clearanceLines(stockItems);
       // The branch the row will carry, read the way the insert reads it: the
       // database binds the clearance to it.
-      const stockOutletId = outletIdFromCustomerData(args.customerData);
+      const stockOutletId = outletIdFromCustomerData(customerDataWithSelections);
       const stockKey = JSON.stringify([stockOutletId, stockLines]);
       const pendingStock = stockSaleRef.current?.key === stockKey ? stockSaleRef.current : null;
       const localId = pendingStock?.orderId ?? newLocalOrderId();
@@ -723,7 +725,12 @@ export default function PosTenderScreen() {
             ...(isChatOrder ? { holdForCustomer: true } : {}),
           }
         : {};
-      const orderArgs = { ...rest, ...serviceChargeArg(builtCharge), ...platformFields };
+      const orderArgs = {
+        ...rest,
+        customerData: customerDataWithSelections,
+        ...serviceChargeArg(builtCharge),
+        ...platformFields,
+      };
       const govRecord = usePosCartStore
         .getState()
         .governmentLedgerDraft({ occurredAt: new Date(createdAt), orderTotal: args.total });
@@ -731,14 +738,14 @@ export default function PosTenderScreen() {
       // NOW from the cart, so a sale written behind reports exactly what a
       // live one would (lib/offline/pos-sale-bookkeeping.ts).
       const bookkeeping = {
-        stockItems: buildPosStockItems(lines),
+        stockItems,
         loyverseLines: posLinesToLoyverseOrderLines(lines),
         discountLines: [...discountLines],
         outletId,
         total: args.total,
         customerName: args.customerName,
         customerContact: args.customerContact,
-        customerData: args.customerData,
+        customerData: customerDataWithSelections,
         channel: args.orderType ?? null,
         captureItems: lines.map((line) => ({ name: line.name, quantity: line.quantity })),
         // The Senior/PWD sales-book record; ids are added when it is written.
