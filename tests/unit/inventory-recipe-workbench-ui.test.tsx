@@ -201,3 +201,26 @@ describe('portion picks that deduct nothing', () => {
     expect(screen.queryByTestId('unreciped-option-groups-hint')).not.toBeInTheDocument()
   })
 })
+
+describe('a dish set up per choice', () => {
+  // Xin Chao, 2026-12-17: ingredients on each size, none on the dish itself.
+  const perSize: RecipeCoverageRow = {
+    menuItemId: 'm9', name: 'Avocado Coffee', hasRecipe: true, ingredientCount: 0, choiceRecipes: ['16 oz', '22 oz'],
+  }
+
+  it('names the sizes that carry the recipe instead of saying "No recipe yet"', () => {
+    renderWorkbench({ rows: [perSize] })
+
+    const row = screen.getByTestId('dish-m9')
+    expect(within(row).getByText('Recipe per choice: 16 oz, 22 oz')).toBeInTheDocument()
+    expect(within(row).queryByText(/no recipe yet/i)).not.toBeInTheDocument()
+  })
+
+  it('warns about a size left without ingredients, in the list and beside the recipe', () => {
+    renderWorkbench({ rows: [{ ...perSize, choiceRecipes: ['16 oz'], choicesWithoutRecipe: ['22 oz'] }] })
+
+    expect(within(screen.getByTestId('dish-m9')).getByText('22 oz deducts nothing')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('dish-m9'))
+    expect(screen.getByTestId('choices-without-recipe-hint')).toHaveTextContent(/22 oz has no ingredients yet/)
+  })
+})
