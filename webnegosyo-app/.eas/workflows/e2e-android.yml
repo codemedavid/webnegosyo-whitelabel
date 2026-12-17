@@ -1,0 +1,50 @@
+# End-to-end test of the merchant app on Expo's cloud Android emulator.
+#
+# Runs on every push: builds a test APK (profile e2e-test), then runs every
+# Maestro flow in .maestro/ against it and keeps a screen recording of the run.
+#
+# Data: the app talks to whatever Supabase the EAS "preview" environment names.
+# That must be STAGING (whitelabel-staging). The guard step below stops the run
+# before any flow touches data if it points anywhere else.
+#
+# Needed in Expo > Project settings > Environment variables, "preview":
+#   EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY  (staging values)
+#   GOOGLE_SERVICES_JSON                                     (file variable)
+#   MAESTRO_QA_EMAIL, MAESTRO_QA_PASSWORD                    (secret; QA Kainan test owner)
+# No token or password lives in this repo.
+name: E2E Android (Maestro)
+
+on:
+  push:
+    branches: ['*']
+
+jobs:
+  build_android_e2e:
+    name: Build test APK
+    type: build
+    params:
+      platform: android
+      profile: e2e-test
+
+  maestro_android:
+    name: Maestro flows on Android emulator
+    needs: [build_android_e2e]
+    type: maestro
+    environment: preview
+    runs_on: linux-medium-nested-virtualization
+    params:
+      build_id: ${{ needs.build_android_e2e.outputs.build_id }}
+      flow_path: ['.maestro']
+      record_screen: true
+      retries: 1
+    hooks:
+      before_maestro_tests:
+        - name: Refuse to test against anything but staging
+          run: |
+            case "$EXPO_PUBLIC_SUPABASE_URL" in
+              *yhfhuyznlogetfvalfpy*) echo "Supabase is staging, going ahead." ;;
+              *) echo "EXPO_PUBLIC_SUPABASE_URL is not whitelabel-staging. Stopping before any test touches data."; exit 1 ;;
+            esac
+            if [ -z "$MAESTRO_QA_EMAIL" ] || [ -z "$MAESTRO_QA_PASSWORD" ]; then
+              echo "MAESTRO_QA_EMAIL / MAESTRO_QA_PASSWORD are not set in the preview environment."; exit 1
+            fi

@@ -1,0 +1,16 @@
+appId: com.webnegosyo.admin
+---
+# Signs in as the QA Kainan test owner when the app opens signed out (a fresh
+# cloud emulator always does). The email and password come from the Expo
+# environment as MAESTRO_QA_EMAIL / MAESTRO_QA_PASSWORD; Maestro reads any
+# MAESTRO_* variable on its own. Never put real credentials in this file.
+- tapOn: "Log in"
+- tapOn: "you@example.com"
+- inputText: ${MAESTRO_QA_EMAIL}
+- tapOn: "Enter your password"
+- inputText: ${MAESTRO_QA_PASSWORD}
+- hideKeyboard
+- tapOn: "Sign In"
+- extendedWaitUntil:
+    visible: "Home(, tab.*)?"
+    timeout: 30000
