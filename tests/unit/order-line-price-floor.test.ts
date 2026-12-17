@@ -82,10 +82,18 @@ describe('resolveOrderLinePrice — the existing guarantees', () => {
     if (result.ok) expect(result.price).toBe(180)
   })
 
-  it('accepts a price above the floor, because variations add to it', () => {
+  it('charges today\'s price when the cart sends an older, higher one', () => {
+    // Options are priced from the dish's own JSON (the modifier delta), so a
+    // higher submitted price is a stale cart, not a variation to honour.
     const result = resolveOrderLinePrice(line({ price: 220, subtotal: 220 }), storeItem(), null)
 
-    if (result.ok) expect(result.price).toBe(220)
+    expect(result).toEqual({ ok: true, price: 180, subtotal: 180 })
+  })
+
+  it('adds the options to today\'s price, whatever the cart sent', () => {
+    const result = resolveOrderLinePrice(line({ price: 260, quantity: 2, subtotal: 520 }), storeItem(), null, 25)
+
+    expect(result).toEqual({ ok: true, price: 205, subtotal: 410 })
   })
 
   it('recomputes a subtotal that does not match price times quantity', () => {

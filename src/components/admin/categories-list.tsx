@@ -252,7 +252,8 @@ export function CategoriesList({ categories: initialCategories, tenantSlug, tena
       description: formData.description,
       is_active: formData.is_active,
       display_layout: formData.display_layout,
-      order: editingCategory?.order || categories.length,
+      // `??`, not `||`: the top section sits at 0, and 0 must not read as "no position".
+      order: editingCategory ? editingCategory.order ?? categories.length : categories.length,
       default_addons: formData.default_addons,
       gov_discount_eligible: formData.gov_discount_eligible,
     }

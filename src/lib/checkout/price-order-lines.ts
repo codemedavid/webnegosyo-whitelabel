@@ -3,8 +3,8 @@
  *
  * Each line is held to the price the storefront showed for it: the dish's
  * effective (sale-aware) price at the chosen branch, plus what its options and
- * add-ons are worth according to the dish's OWN JSON. The browser's price can
- * only raise that; its subtotal is never used; the dish name stored is the
+ * add-ons are worth according to the dish's OWN JSON. That is the charge: the
+ * browser's price never sets it; its subtotal is never used; the dish name stored is the
  * menu's, so a cheap dish cannot be sent to the kitchen under a dear name.
  *
  * Pure: the caller loads the rows. Returns new line objects, never mutates.

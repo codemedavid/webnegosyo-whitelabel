@@ -32,9 +32,9 @@ import { appModifierGroups, groupSelectLimits, linkedItemsAtBranch, modifierGrou
  * groups, `addon_quantities` when the portions are not 1.
  *
  * Prices are not sent: every line goes out at price 0 / subtotal 0, and
- * `resolveOrderLinePrice` floors a submitted price at the dish's branch price
- * plus `priceLineModifiers`' delta — a claim can only raise the charge, so 0
- * yields exactly the server's price.
+ * `resolveOrderLinePrice` charges the dish's branch price plus
+ * `priceLineModifiers`' delta whatever was submitted, so 0 yields exactly the
+ * server's price.
  *
  * Pure: the caller loads the rows (tenant-scoped). Never throws, never mutates.
  */
