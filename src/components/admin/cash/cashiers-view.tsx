@@ -35,7 +35,7 @@ export function CashiersView({ trends }: { trends: CashierTrend[] }) {
       {trends.length === 0 ? (
         <p className="rounded-2xl bg-white px-5 py-6 text-[14px] text-wn-stone ring-1 ring-border">No shifts in these dates.</p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl bg-white ring-1 ring-border">
+        <div className="relative overflow-x-auto rounded-2xl bg-white ring-1 ring-border">
           <table className="w-full min-w-[760px] border-collapse text-left text-[14px] tabular-nums">
             <thead>
               <tr className="border-b border-wn-line text-[12px] font-bold uppercase tracking-[0.08em] text-wn-stone">

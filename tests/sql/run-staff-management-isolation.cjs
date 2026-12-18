@@ -10,11 +10,14 @@
 //   * the business-day range filter the pages use returns exactly the days
 //     asked for (a cashier with two drawers on one day included);
 //   * a manager locked to branch A1 never sees A2's drawers or their sales;
-//   * anon sees nothing.
+//   * anon sees nothing;
+//   * two drawers open at the same time: each drawer report (scope 'cashier',
+//     what the pages ask for) holds only its own cashier's sales, and a late
+//     sale after midnight belongs to the drawer's business day.
 // Loads the REAL migration chain through lib/cash-chain.cjs.
 const assert = require('node:assert/strict')
 const { as, asAnon, reset } = require('./lib/platform-auth.cjs')
-const { buildCashDb, CASHIER_CHAIN } = require('./lib/cash-chain.cjs')
+const { buildCashDb, CASHIER_CHAIN, readMigration } = require('./lib/cash-chain.cjs')
 
 const T_A = 'aaaaaaaa-0000-4000-8000-000000000001'
 const T_B = 'bbbbbbbb-0000-4000-8000-000000000001'
@@ -148,6 +151,62 @@ async function checkBranchLock(db) {
   eq(owner.length, 1, 'the owner reads every branch')
 }
 
+// Two drawers open at once in store B (Bea and Cy), past midnight, plus an
+// online order in the same hours that belongs to neither.
+const CY = '00000000-0000-4000-8000-000000000007'
+const NIGHT = { bea: '5b000000-0000-4000-8000-000000000002', cy: '5b000000-0000-4000-8000-000000000003' }
+const NO = (n) => `0b000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+async function checkOverlappingDrawers(db) {
+  await reset(db)
+  await db.exec(`
+    insert into auth.users (id) values ('${CY}');
+    insert into app_users (user_id, role, tenant_id, is_owner, permissions, outlet_id, display_name)
+      values ('${CY}', 'admin', '${T_B}', false, '{pos}', '${B1}', 'Cy');`)
+  for (const [id, staff, name] of [[NIGHT.bea, U.cashierB, 'Bea'], [NIGHT.cy, CY, 'Cy']]) {
+    await db.query(
+      `insert into staff_shifts (id, tenant_id, outlet_id, staff_user_id, staff_name, status, opening_float, opened_at)
+       values ($1, $2, $3, $4, $5, 'open', 2000, '2026-12-16T23:40:00+08:00')`,
+      [id, T_B, B1, staff, name],
+    )
+    await db.query(`update staff_shifts set status = 'closed', closed_at = '2026-12-17T03:30:00+08:00', expected_cash = 2000, closing_count = 2000 where id = $1`, [id])
+  }
+  await db.exec(`alter table staff_shifts disable trigger user`)
+  await db.query(`update staff_shifts set opened_at = '2026-12-16T23:40:00+08:00', business_day = '2026-12-16' where id = any($1)`, [[NIGHT.bea, NIGHT.cy]])
+  await db.exec(`alter table staff_shifts enable trigger user`)
+  const pos = (uid) => JSON.stringify({ pos: { cashierId: uid } })
+  // [n, at (Manila), total, source, cashier, method]
+  const orders = [
+    [1, '2026-12-16T23:55:00+08:00', 150, 'pos', U.cashierB, 'Cash'],
+    [2, '2026-12-17T01:10:00+08:00', 220, 'pos', CY, 'Cash'],
+    [3, '2026-12-17T02:20:00+08:00', 140, 'pos', U.cashierB, 'GCash'],
+    [4, '2026-12-17T02:45:00+08:00', 300, 'web', null, 'GCash'],
+    [5, '2026-12-17T03:15:00+08:00', 199, 'pos', CY, 'Cash'],
+  ]
+  for (const [n, at, total, source, cashier, method] of orders) {
+    await db.query(
+      `insert into orders (id, tenant_id, outlet_id, created_at, total, status, payment_status, source, customer_data, payment_method_name, daily_number)
+       values ($1, $2, $3, $4, $5, 'delivered', 'paid', $6, $7::jsonb, $8, $9)`,
+      [NO(n), T_B, B1, at, total, source, cashier ? pos(cashier) : '{}', method, n],
+    )
+  }
+  const report = async (uid, shift, scope) => (await rows(db, uid, 'select public.report_shift_sales($1::uuid, $2::text) as r', [shift, scope]))[0].r
+  const paid = (r) => Object.fromEntries(r.payments.map((p) => [p.label, p.cents]))
+  const receipts = (r) => r.receipts.map((x) => x.orderId).sort()
+
+  const bea = await report(U.ownerB, NIGHT.bea, 'cashier')
+  eq(receipts(bea), [NO(1), NO(3)], 'owner view: Bea’s drawer report lists only Bea’s sales')
+  eq(paid(bea), { Cash: 15000, GCash: 14000 }, 'owner view: Bea’s sales by payment are hers alone')
+  const cy = await report(U.ownerB, NIGHT.cy, 'cashier')
+  eq(receipts(cy), [NO(2), NO(5)], 'owner view: Cy’s drawer report lists only Cy’s sales, the 3:15 AM one included')
+  eq(paid(cy), { Cash: 41900 }, 'owner view: Cy’s sales by payment are his alone')
+  const store = await report(U.ownerB, NIGHT.bea, 'window')
+  eq(receipts(store).length, 5, 'the store-wide answer (not used by drawer reports) holds both cashiers and the online order')
+  eq(await report(U.cashierB, NIGHT.bea, 'cashier'), bea, 'Bea reads the same report of her own drawer')
+  await refused(report(U.cashierB, NIGHT.cy, 'cashier'), ['42501'], 'Bea cannot read Cy’s drawer')
+  const night = await rows(db, U.ownerB, DRAWER_LIST, [T_B, '2026-12-16', '2026-12-16'])
+  eq(ids(night), [ID.b, NIGHT.bea, NIGHT.cy].sort(), 'drawers that run past midnight stay on the business day they opened')
+}
+
 async function main() {
   const db = await buildCashDb({ through: CASHIER_CHAIN[CASHIER_CHAIN.length - 1], beforeCashier: (d) => d.exec(PEOPLE) })
   try {
@@ -155,7 +214,10 @@ async function main() {
     await checkStoreIsolation(db)
     await checkBusinessDayRange(db)
     await checkBranchLock(db)
-    console.log(`Staff management isolation: ${checks} checks passed (store A vs B drawers, cash moves and sales; business-day ranges; branch lock).`)
+    // The drawer reports ask for the cashier's own sales (p_scope 'cashier', 20261104140000).
+    await db.exec(readMigration('20261104140000_shift_report_cashier_scope.sql'))
+    await checkOverlappingDrawers(db)
+    console.log(`Staff management isolation: ${checks} checks passed (store A vs B drawers, cash moves and sales; business-day ranges; branch lock; drawers open at once).`)
   } finally {
     await db.close()
   }

@@ -49,7 +49,7 @@ export function ShiftsTable({ rows, outletNames, showBranch, showDay = false, dr
   const router = useRouter()
   return (
     <>
-      <div className="overflow-x-auto rounded-2xl bg-white ring-1 ring-border">
+      <div className="relative overflow-x-auto rounded-2xl bg-white ring-1 ring-border">
         <table className="w-full min-w-[920px] border-collapse text-left">
           <caption className="sr-only">Shifts in these dates. Select a row to open its drawer report.</caption>
           <thead>

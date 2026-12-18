@@ -12,7 +12,7 @@ import { listRemittances, REMITTANCE_STATUSES, type Remittance } from '@/lib/cas
 import { readShiftSales } from '@/lib/cash/shift-sales'
 import { addDays, parsePickerQuery, resolvePickerPeriod, withPickerQuery, queryOf } from '@/lib/date-picker/picker-period'
 import { buildDrawerReport, drawerDayOf } from '@/lib/staff-activity/drawer-report'
-import { toDrawerSales, DRAWER_SALES_UNAVAILABLE_NOTE } from '@/lib/staff-activity/drawer-sales'
+import { toDrawerSales, DRAWER_SALES_SCOPE, DRAWER_SALES_UNAVAILABLE_NOTE } from '@/lib/staff-activity/drawer-sales'
 import { readStaffShiftsAs } from '@/lib/staff-activity/staff-activity-service'
 import { createClient } from '@/lib/supabase/server'
 import { formatMoney } from '@/components/admin/cash/cash-format'
@@ -101,7 +101,7 @@ export default async function CashDrawerPage({ params, searchParams }: DrawerPag
           outletId: branchOnly,
         }).catch(() => [shift])
       : Promise.resolve([shift]),
-    readShiftSales(asCashRpcClient(db), shift.id),
+    readShiftSales(asCashRpcClient(db), shift.id, DRAWER_SALES_SCOPE),
     readRemittance(db, tenant.id, day, shift.id),
   ])
 

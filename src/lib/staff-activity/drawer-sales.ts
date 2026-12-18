@@ -4,11 +4,18 @@
  * Read through the caller's own session (`report_shift_sales`), so the
  * database decides who may see a drawer's money: the cashier who held it or
  * someone who handles cash. Capped, because each drawer is one call.
+ *
+ * Always the drawer's own cashier's sales (scope 'cashier'), never the whole
+ * store's sales during the drawer's hours: when two drawers are open at once,
+ * each report shows only what its own cashier rang.
  */
 
-import { readShiftSales, isCashPayment, type ShiftSalesReport } from '@/lib/cash/shift-sales'
+import { readShiftSales, isCashPayment, type ShiftSalesReport, type ShiftSalesScope } from '@/lib/cash/shift-sales'
 import type { CashRpcClient } from '@/lib/cash/cash-rpc'
 import type { DrawerSales } from './drawer-report'
+
+/** A drawer report's sales are its cashier's own. */
+export const DRAWER_SALES_SCOPE: ShiftSalesScope = 'cashier'
 
 /** The most drawers whose sales one page reads. */
 export const MAX_DRAWER_SALES_READS = 40
@@ -42,7 +49,7 @@ export async function readDrawerSales(
   max = MAX_DRAWER_SALES_READS,
 ): Promise<DrawerSalesRead> {
   const wanted = shiftIds.slice(0, max)
-  const results = await Promise.all(wanted.map((id) => readShiftSales(client, id)))
+  const results = await Promise.all(wanted.map((id) => readShiftSales(client, id, DRAWER_SALES_SCOPE)))
   const sales = new Map<string, DrawerSales | null>()
   let note: string | null = null
   results.forEach((result, index) => {
