@@ -1,27 +1,21 @@
 /**
- * The merchant app does NOT gate on billing.
+ * The merchant app's billing lock must never lock a register by accident.
  *
- * The subscription pause lives on the web admin only. The app once carried its
- * own copy of that gate — a `paused` session mode, a subscription SELECT on
- * both entry points, and a redirect to a dead-end screen — and it was removed
- * deliberately.
+ * Until 2026-12-14 the app had no billing gate at all, on purpose: a merchant
+ * standing at a register mid-service must not be locked out of taking orders
+ * by a billing query. On 2026-12-15 JAD chose to keep the inactive/paused
+ * lock added in 14d68c7 (AccessLockedScreen, use-account-access-guard).
  *
- * This file is the guardrail for that decision. Without it the gate is the kind
- * of thing that gets reinstated by a well-meaning "the app should match the
- * web" change, and the failure mode is severe: a merchant standing at a
- * register mid-service, locked out of taking orders by a billing query. The web
- * admin is where an owner goes to deal with money; the app is where their staff
- * work a shift.
- *
- * The assertions are deliberately source-reading. A behavioural test would only
- * prove `resolveSession` does not pause — it could not catch a screen that
- * re-reads `tenant_subscriptions` for itself.
+ * This file now guards the part of the old decision that still holds: the
+ * session itself carries no paused mode, and a failed or missing subscription
+ * read never blocks anyone. Only a real inactive or paused state does.
  */
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 
 import * as sessionResolve from "./session-resolve";
 import { resolveSession } from "./session-resolve";
+import { resolveMerchantBlockReason } from "./subscription";
 
 const ROOT = join(__dirname, "..");
 
@@ -68,15 +62,31 @@ describe("merchant app session has no billing gate", () => {
   });
 });
 
-describe("no entry point reads the billing tables", () => {
+describe("the billing lock never fires on a failed or missing read", () => {
+  // Decision changed on 2026-12-15: JAD chose to keep the inactive/paused lock
+  // that commit 14d68c7 added to the app. What this file still guards is the
+  // severe failure mode above: a register locked by a billing READ, not by a
+  // billing STATE. Each entry point may read tenant_subscriptions, but only a
+  // read without an error may change what the session knows.
   const ENTRY_POINTS: readonly string[][] = [
     ["app", "_layout.tsx"],
     ["app", "(auth)", "login.tsx"],
-    ["lib", "session-resolve.ts"],
+    ["lib", "use-account-access-guard.ts"],
   ];
 
-  it.each(ENTRY_POINTS)("does not query tenant_subscriptions in %s/%s", (...segments) => {
-    expect(read(...segments)).not.toContain("tenant_subscriptions");
+  it.each(ENTRY_POINTS)("uses the subscription row in %s/%s only when the read succeeded", (...segments) => {
+    const source = read(...segments);
+    expect(source).toContain("tenant_subscriptions");
+    expect(source).toMatch(/if \(!sub(Res\.e|E)rror\)/);
+  });
+
+  it("does not block a store whose subscription could not be read", () => {
+    expect(
+      resolveMerchantBlockReason(
+        { isSuperadmin: false, isDemo: false, tenantIsActive: true, subscription: null },
+        "2026-12-15T04:00:00.000Z"
+      )
+    ).toBeNull();
   });
 
   it("keeps the auth store free of a paused flag", () => {

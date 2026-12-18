@@ -17,12 +17,14 @@ import { defineRoute } from '@/platform/http/define-route'
 
 const mockCaller = jest.fn()
 const mockSubscription = jest.fn()
+const mockTenantActive = jest.fn(() => Promise.resolve(true))
 const mockSessionUser = jest.fn()
 const mockAppUserRow = jest.fn()
 
 jest.mock('@/lib/auth/request-caller', () => ({
   getRequestCaller: () => mockCaller(),
   getRequestSubscription: () => mockSubscription(),
+  getRequestTenantActive: () => mockTenantActive(),
 }))
 // Beneath the console guard and the Bearer prologue: the session and the app_users read.
 jest.mock('@/lib/supabase/server', () => ({
