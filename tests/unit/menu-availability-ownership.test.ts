@@ -71,6 +71,15 @@ function subscriptionsTable() {
   return chain
 }
 
+/** An active store, so the billing lock in `verifyTenantAdmin` lets the toggle through. */
+function tenantsTable() {
+  const chain: Record<string, unknown> = {
+    maybeSingle: () => Promise.resolve({ data: { is_active: true }, error: null }),
+  }
+  for (const method of ['select', 'eq']) chain[method] = () => chain
+  return chain
+}
+
 jest.mock('@/lib/supabase/server', () => ({
   createClient: () =>
     Promise.resolve({
@@ -78,6 +87,7 @@ jest.mock('@/lib/supabase/server', () => ({
       from: (name: string) => {
         if (name === 'app_users') return appUsersTable()
         if (name === 'tenant_subscriptions') return subscriptionsTable()
+        if (name === 'tenants') return tenantsTable()
         return menuItemsTable()
       },
     }),
