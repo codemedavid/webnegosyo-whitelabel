@@ -1,9 +1,10 @@
 // Superadmin API bridge for the mobile console.
 //
-// The app performs everything it can directly against Supabase under the
-// superadmin's own RLS grant. This endpoint exists only for operations needing
-// the service-role key or a server-side secret, which must never ship in an app
-// binary. See src/lib/superadmin/bridge.ts for the allowlist.
+// The app reads plain rows directly from Supabase under the superadmin's own
+// RLS grant. Anything needing the service-role key or a server-side secret, and
+// every change to a client's money or standing, comes through here and runs
+// the web console's own server actions. See src/lib/superadmin/bridge.ts for
+// the allowlist and ../bridge-handlers.ts for the wiring.
 //
 // Auth differs from the web console: there are no cookies here, so the caller
 // presents their Supabase access token as `Authorization: Bearer <token>`. The
@@ -18,6 +19,16 @@ import {
   isBridgeAction,
   validateBridgePayload,
 } from '@/lib/superadmin/bridge'
+import {
+  BridgePayloadError,
+  getBridgeHandler,
+  toBridgeResponse,
+} from '@/app/api/superadmin/bridge-handlers'
+import { withRequestBearer } from '@/lib/supabase/bearer-session'
+import { PlatformAccessError } from '@/lib/platform-staff/guard'
+
+// Reports and one-time links must never be cached by a proxy or the app.
+const NO_STORE = { 'Cache-Control': 'no-store' }
 
 /**
  * Resolve the bearer token to a superadmin user id, or null.
@@ -47,7 +58,7 @@ async function resolveSuperadmin(token: string): Promise<string | null> {
 }
 
 function jsonError(message: string, status: number) {
-  return NextResponse.json({ success: false, error: message }, { status })
+  return NextResponse.json({ success: false, error: message }, { status, headers: NO_STORE })
 }
 
 export async function POST(
@@ -84,10 +95,25 @@ export async function POST(
     return jsonError(validation.error, 400)
   }
 
-  // Handlers are wired incrementally; an allowlisted action without one yet
-  // answers 501 rather than pretending to have done the work.
-  return jsonError(
-    `Action "${action}" is not wired up yet`,
-    501
-  )
+  const handler = getBridgeHandler(action)
+  if (!handler) {
+    // Allowlisted but not wired: answer 501 rather than pretend to have done it.
+    return jsonError(`Action "${action}" is not wired up yet`, 501)
+  }
+
+  try {
+    // As the token's user, so the web action's own permission checks and RLS
+    // apply exactly as they do for a cookie session on the web console.
+    const result = await withRequestBearer(request, () =>
+      handler(payload as Record<string, unknown>)
+    )
+    const response = toBridgeResponse(result)
+    if (!response.ok) return jsonError(response.error, 400)
+    return NextResponse.json({ success: true, data: response.data }, { headers: NO_STORE })
+  } catch (error) {
+    if (error instanceof BridgePayloadError) return jsonError(error.message, 400)
+    if (error instanceof PlatformAccessError) return jsonError(error.message, 403)
+    console.error(`[superadmin-bridge] ${action} failed`, error instanceof Error ? error.message : error)
+    return jsonError('Something went wrong. Please try again.', 500)
+  }
 }

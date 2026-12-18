@@ -32,6 +32,60 @@ import {
   sanitizeStaffAllowance,
 } from '@/lib/billing/tenant-allowances'
 import type { Database } from '@/types/database'
+import { recordPlatformAudit, type AuditClient } from '@/lib/audit/platform-audit'
+import {
+  RECEIPT_LINK_TTL_SECONDS,
+  SUBSCRIPTION_RECEIPT_BUCKET,
+  buildReceiptPath,
+  isReceiptContentType,
+  isReceiptPathFor,
+  splitReceiptPath,
+} from '@/lib/billing/subscription-receipts'
+import {
+  collectionsTotalPhp,
+  filterCollections,
+  parseCollectionsFilter,
+  resolveCollectionWindow,
+} from '@/lib/billing/collections-filter'
+import { dueDayKeyOf } from '@/lib/billing/collections-calendar'
+import { loadSubscriptionsOverview } from '@/lib/billing/subscriptions-overview'
+import { toBusinessDayKey } from '@/lib/inventory/business-day'
+import type { SubscriptionRow, SubscriptionStore } from '@/lib/billing/subscription-service'
+
+type AdminClient = ReturnType<typeof createAdminClient>
+
+function auditClient(admin: AdminClient): AuditClient {
+  return admin as unknown as AuditClient
+}
+
+/** The billing fields an audit row keeps, or null when the read fails. */
+async function subscriptionSnapshot(
+  store: SubscriptionStore,
+  tenantId: string
+): Promise<Partial<SubscriptionRow> | null> {
+  try {
+    const row = await store.getSubscription(tenantId)
+    if (!row) return null
+    return {
+      status: row.status,
+      monthly_price_php: row.monthly_price_php,
+      paid_through: row.paid_through,
+      billing_anchor_date: row.billing_anchor_date,
+    }
+  } catch {
+    return null
+  }
+}
+
+/** Whether the receipt object was really uploaded (a path alone proves nothing). */
+async function receiptExists(admin: AdminClient, path: string): Promise<boolean> {
+  const { folder, name } = splitReceiptPath(path)
+  const { data, error } = await admin.storage
+    .from(SUBSCRIPTION_RECEIPT_BUCKET)
+    .list(folder, { search: name, limit: 1 })
+  if (error) return false
+  return (data ?? []).some((object) => object.name === name)
+}
 
 const NOT_ALLOWED = 'You do not have access to manage subscriptions.'
 
@@ -58,6 +112,8 @@ export interface MarkPaidActionInput {
   method?: string
   reference?: string
   note?: string
+  /** A receipt photo uploaded with `createReceiptUploadAction` for this tenant. */
+  receiptPath?: string | null
 }
 
 /** Records a payment and extends the tenant's access. */
@@ -66,14 +122,50 @@ export async function markTenantPaidAction(input: MarkPaidActionInput) {
   if (!superadminId) return { success: false as const, error: NOT_ALLOWED }
 
   try {
-    const store = createSupabaseSubscriptionStore(createAdminClient())
+    const admin = createAdminClient()
+    const receiptPath = input.receiptPath ?? null
+    if (receiptPath !== null) {
+      if (!isReceiptPathFor(input.tenantId, receiptPath)) {
+        return { success: false as const, error: 'That receipt photo does not belong to this client.' }
+      }
+      if (!(await receiptExists(admin, receiptPath))) {
+        return { success: false as const, error: 'The receipt photo did not finish uploading. Try attaching it again.' }
+      }
+    }
+
+    const store = createSupabaseSubscriptionStore(admin)
+    const before = await subscriptionSnapshot(store, input.tenantId)
     const result = await markPaid(
       store,
-      { ...input, recordedBy: superadminId },
+      {
+        tenantId: input.tenantId,
+        amountPhp: input.amountPhp,
+        periodMonths: input.periodMonths,
+        method: input.method,
+        reference: input.reference,
+        note: input.note,
+        receiptPath,
+        recordedBy: superadminId,
+      },
       new Date().toISOString()
     )
 
+    await recordPlatformAudit(auditClient(admin), {
+      actorId: superadminId,
+      tenantId: input.tenantId,
+      action: 'subscription.mark_paid',
+      before,
+      after: {
+        amount_php: input.amountPhp ?? null,
+        period_start: result.periodStart,
+        period_end: result.periodEnd,
+        has_receipt: receiptPath !== null,
+      },
+    })
+
     revalidatePath('/superadmin/subscriptions')
+    revalidatePath(`/superadmin/tenants/${input.tenantId}`)
+    revalidatePath('/[tenant]/admin', 'layout')
     return { success: true as const, data: result }
   } catch (error) {
     return fail(error, 'Failed to record the payment')
@@ -96,13 +188,23 @@ export async function setTenantPausedAction(tenantId: string, isPaused: boolean)
   if (!superadminId) return { success: false as const, error: NOT_ALLOWED }
 
   try {
-    const store = createSupabaseSubscriptionStore(createAdminClient())
+    const admin = createAdminClient()
+    const store = createSupabaseSubscriptionStore(admin)
+    const before = await subscriptionSnapshot(store, tenantId)
 
     if (isPaused) {
       await pauseSubscription(store, { tenantId })
     } else {
       await resumeSubscription(store, { tenantId })
     }
+
+    await recordPlatformAudit(auditClient(admin), {
+      actorId: superadminId,
+      tenantId,
+      action: isPaused ? 'subscription.pause' : 'subscription.resume',
+      before,
+      after: await subscriptionSnapshot(store, tenantId),
+    })
 
     revalidatePath('/superadmin/subscriptions')
     revalidatePath(`/superadmin/tenants/${tenantId}`)
@@ -133,8 +235,17 @@ export async function setTenantBillingAnchorAction(
   if (!superadminId) return { success: false as const, error: NOT_ALLOWED }
 
   try {
-    const store = createSupabaseSubscriptionStore(createAdminClient())
+    const admin = createAdminClient()
+    const store = createSupabaseSubscriptionStore(admin)
+    const before = await subscriptionSnapshot(store, tenantId)
     await setBillingAnchor(store, { tenantId, anchorDate })
+    await recordPlatformAudit(auditClient(admin), {
+      actorId: superadminId,
+      tenantId,
+      action: 'subscription.billing_anchor',
+      before: before ? { billing_anchor_date: before.billing_anchor_date ?? null } : null,
+      after: { billing_anchor_date: anchorDate },
+    })
 
     revalidatePath('/superadmin/subscriptions')
     revalidatePath(`/superadmin/tenants/${tenantId}`)
@@ -157,8 +268,17 @@ export async function setTenantMonthlyPriceAction(
   if (!superadminId) return { success: false as const, error: NOT_ALLOWED }
 
   try {
-    const store = createSupabaseSubscriptionStore(createAdminClient())
+    const admin = createAdminClient()
+    const store = createSupabaseSubscriptionStore(admin)
+    const before = await subscriptionSnapshot(store, tenantId)
     await setMonthlyPrice(store, { tenantId, monthlyPricePhp })
+    await recordPlatformAudit(auditClient(admin), {
+      actorId: superadminId,
+      tenantId,
+      action: 'subscription.price',
+      before: before ? { monthly_price_php: before.monthly_price_php ?? null } : null,
+      after: { monthly_price_php: monthlyPricePhp },
+    })
 
     revalidatePath('/superadmin/subscriptions')
     revalidatePath(`/superadmin/tenants/${tenantId}`)
@@ -197,13 +317,213 @@ export async function updateTenantLimitsAction(
       return { success: true as const }
     }
 
-    const { error } = await createAdminClient().from('tenants').update(patch).eq('id', tenantId)
+    const admin = createAdminClient()
+    const { data: beforeRow } = await admin
+      .from('tenants')
+      .select('max_outlets, max_staff_per_branch')
+      .eq('id', tenantId)
+      .maybeSingle()
+    const { error } = await admin.from('tenants').update(patch).eq('id', tenantId)
     if (error) throw new Error(error.message)
+    await recordPlatformAudit(auditClient(admin), {
+      actorId: superadminId,
+      tenantId,
+      action: 'tenant.limits',
+      before: (beforeRow as Record<string, unknown> | null) ?? null,
+      after: patch,
+    })
 
     revalidatePath('/superadmin/subscriptions')
     revalidatePath(`/superadmin/tenants/${tenantId}`)
     return { success: true as const }
   } catch (error) {
     return fail(error, 'Failed to update the allowances')
+  }
+}
+
+// ============================================
+// Reads and receipts used by the mobile console (and available to the web)
+// ============================================
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * A one-use signed upload URL for a receipt photo. The phone PUTs the image
+ * straight to storage; `markTenantPaidAction` then names the returned path.
+ */
+export async function createReceiptUploadAction(tenantId: string, contentType: string) {
+  const superadminId = await requireSubscriptionGrant('subscriptions.edit')
+  if (!superadminId) return { success: false as const, error: NOT_ALLOWED }
+  if (!UUID_RE.test(tenantId)) return { success: false as const, error: 'Unknown client.' }
+  if (!isReceiptContentType(contentType)) {
+    return { success: false as const, error: 'Attach a JPG, PNG or WebP photo.' }
+  }
+
+  try {
+    const path = buildReceiptPath(tenantId, contentType)
+    const { data, error } = await createAdminClient()
+      .storage.from(SUBSCRIPTION_RECEIPT_BUCKET)
+      .createSignedUploadUrl(path)
+    if (error || !data) throw new Error(error?.message ?? 'No upload URL')
+    return { success: true as const, data: { path, signedUrl: data.signedUrl, token: data.token } }
+  } catch (error) {
+    return fail(error, 'Could not prepare the receipt upload')
+  }
+}
+
+export interface TenantPaymentEntry {
+  id: string
+  amountPhp: number
+  periodStart: string
+  periodEnd: string
+  paidAt: string
+  method: string | null
+  reference: string | null
+  note: string | null
+  hasReceipt: boolean
+  recordedBy: string | null
+}
+
+/** One client's payments, newest first (at most 100). */
+export async function listTenantPaymentsAction(tenantId: string) {
+  const superadminId = await requireSubscriptionGrant('subscriptions.view')
+  if (!superadminId) return { success: false as const, error: NOT_ALLOWED }
+  if (!UUID_RE.test(tenantId)) return { success: false as const, error: 'Unknown client.' }
+
+  try {
+    const { data, error } = await createAdminClient()
+      .from('subscription_payments')
+      .select('id, amount_php, period_start, period_end, paid_at, method, reference, note, receipt_path, recorded_by')
+      .eq('tenant_id', tenantId)
+      .order('paid_at', { ascending: false })
+      .limit(100)
+    if (error) throw new Error(error.message)
+    const payments: TenantPaymentEntry[] = (data ?? []).map((row) => ({
+      id: row.id,
+      amountPhp: Number(row.amount_php),
+      periodStart: row.period_start,
+      periodEnd: row.period_end,
+      paidAt: row.paid_at,
+      method: row.method,
+      reference: row.reference,
+      note: row.note,
+      hasReceipt: row.receipt_path !== null,
+      recordedBy: row.recorded_by,
+    }))
+    return { success: true as const, data: payments }
+  } catch (error) {
+    return fail(error, 'Could not load the payments')
+  }
+}
+
+/** A five-minute link to one payment's receipt photo. */
+export async function getPaymentReceiptLinkAction(paymentId: string) {
+  const superadminId = await requireSubscriptionGrant('subscriptions.view')
+  if (!superadminId) return { success: false as const, error: NOT_ALLOWED }
+  if (!UUID_RE.test(paymentId)) return { success: false as const, error: 'Unknown payment.' }
+
+  try {
+    const admin = createAdminClient()
+    const { data, error } = await admin
+      .from('subscription_payments')
+      .select('tenant_id, receipt_path')
+      .eq('id', paymentId)
+      .maybeSingle()
+    if (error) throw new Error(error.message)
+    if (!data?.receipt_path || !isReceiptPathFor(data.tenant_id, data.receipt_path)) {
+      return { success: false as const, error: 'This payment has no receipt photo.' }
+    }
+    const signed = await admin.storage
+      .from(SUBSCRIPTION_RECEIPT_BUCKET)
+      .createSignedUrl(data.receipt_path, RECEIPT_LINK_TTL_SECONDS)
+    if (signed.error || !signed.data) throw new Error(signed.error?.message ?? 'No link')
+    return { success: true as const, data: { url: signed.data.signedUrl, expiresInSeconds: RECEIPT_LINK_TTL_SECONDS } }
+  } catch (error) {
+    return fail(error, 'Could not open the receipt')
+  }
+}
+
+export interface AuditEntryView {
+  id: string
+  action: string
+  actorId: string | null
+  before: unknown
+  after: unknown
+  source: string | null
+  createdAt: string
+}
+
+/** The last 50 billing/standing changes to one client. */
+export async function listTenantAuditAction(tenantId: string) {
+  const superadminId = await requireSubscriptionGrant('subscriptions.view')
+  if (!superadminId) return { success: false as const, error: NOT_ALLOWED }
+  if (!UUID_RE.test(tenantId)) return { success: false as const, error: 'Unknown client.' }
+
+  try {
+    const { data, error } = await createAdminClient()
+      .from('platform_audit_log')
+      .select('id, action, actor_id, before, after, source, created_at')
+      .eq('tenant_id', tenantId)
+      .order('created_at', { ascending: false })
+      .limit(50)
+    if (error) throw new Error(error.message)
+    const entries: AuditEntryView[] = (data ?? []).map((row) => ({
+      id: row.id,
+      action: row.action,
+      actorId: row.actor_id,
+      before: row.before,
+      after: row.after,
+      source: row.source,
+      createdAt: row.created_at,
+    }))
+    return { success: true as const, data: entries }
+  } catch (error) {
+    return fail(error, 'Could not load the change history')
+  }
+}
+
+/**
+ * The collections roster for the mobile console, filtered to a time frame.
+ * Same loader and same filter as the web Subscriptions screen.
+ */
+export async function getCollectionsAction(filterInput: unknown) {
+  const superadminId = await requireSubscriptionGrant('subscriptions.view')
+  if (!superadminId) return { success: false as const, error: NOT_ALLOWED }
+
+  const raw = (filterInput && typeof filterInput === 'object' ? filterInput : {}) as Record<string, unknown>
+  const filter = parseCollectionsFilter({
+    due: raw.preset ?? raw.due,
+    from: raw.from,
+    to: raw.to,
+    overdue: raw.minDaysOverdue ?? raw.overdue,
+  })
+
+  try {
+    const nowIso = new Date().toISOString()
+    const todayKey = toBusinessDayKey(nowIso)
+    const overview = await loadSubscriptionsOverview(createAdminClient(), nowIso)
+    let window
+    let due
+    try {
+      window = resolveCollectionWindow(filter, todayKey)
+      due = filterCollections(overview.rows, filter, todayKey)
+    } catch (error) {
+      return { success: false as const, error: error instanceof Error ? error.message : 'Check the dates.' }
+    }
+    return {
+      success: true as const,
+      data: {
+        todayKey,
+        window,
+        filter,
+        rows: due.map((row) => ({ ...row, dueDayKey: dueDayKeyOf(row) })),
+        totalPhp: collectionsTotalPhp(due),
+        summary: overview.summary,
+        collected: overview.collected ?? null,
+        ledgerReadable: overview.ledgerReadable,
+      },
+    }
+  } catch (error) {
+    return fail(error, 'Could not load collections')
   }
 }

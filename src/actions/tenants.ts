@@ -1,5 +1,6 @@
 'use server'
 
+import { recordPlatformAudit, type AuditClient } from '@/lib/audit/platform-audit'
 import { revalidatePath } from 'next/cache'
 import { detachTenantDomains, type TenantDomainColumns } from '@/lib/domains/detach-tenant-domains'
 import { redirect } from 'next/navigation'
@@ -94,7 +95,7 @@ export async function createTenantAction(input: TenantInput, leadId?: string) {
     // Verify console access before proceeding. Writes go through the service
     // role: platform staff have no RLS insert on tenants, and the privileged-
     // column trigger refuses anyone but a superadmin session.
-    const { isSuperadmin } = await verifyConsolePermission('tenants.create')
+    const { isSuperadmin, user: creator } = await verifyConsolePermission('tenants.create')
     const supabase = createAdminClient()
 
     // Validate input. A raw ZodError must never leave a server action: the
@@ -271,6 +272,14 @@ export async function createTenantAction(input: TenantInput, leadId?: string) {
     if (leadId) {
       await convertToTenant(leadId, tenant.id)
     }
+
+    await recordPlatformAudit(supabase as unknown as AuditClient, {
+      actorId: creator.id,
+      tenantId: tenant.id,
+      action: 'tenant.create',
+      before: null,
+      after: { slug: tenant.slug, name: tenant.name, ...(leadId ? { lead_id: leadId } : {}) },
+    })
 
     // Redirect to the new tenant's menu
     // Note: redirect() throws a NEXT_REDIRECT error that Next.js handles
@@ -1072,8 +1081,10 @@ export async function setTenantActiveAction(
 ): Promise<{ error?: string; success?: boolean }> {
   try {
     // Deactivation is a delete-class operation.
-    await verifyConsolePermission('tenants.delete')
+    const { user } = await verifyConsolePermission('tenants.delete')
     const supabase = createAdminClient()
+
+    const { data: beforeRow } = await supabase.from('tenants').select('is_active').eq('id', id).maybeSingle()
 
     const { error } = await supabase
       .from('tenants')
@@ -1084,6 +1095,14 @@ export async function setTenantActiveAction(
     if (error) {
       return { error: error.message }
     }
+
+    await recordPlatformAudit(supabase as unknown as AuditClient, {
+      actorId: user.id,
+      tenantId: id,
+      action: 'tenant.active',
+      before: beforeRow ? { is_active: (beforeRow as { is_active: boolean | null }).is_active } : null,
+      after: { is_active: isActive },
+    })
 
     revalidatePath('/superadmin')
     revalidatePath('/superadmin/tenants')

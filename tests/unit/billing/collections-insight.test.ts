@@ -5,6 +5,7 @@ import {
   type TenantActivitySnapshot,
 } from '@/lib/billing/collections-insight'
 import type { TenantPaymentSummary } from '@/lib/billing/payment-history'
+import { MONTHLY_PRICE_PHP } from '@/lib/billing/plan'
 
 /** 2026-09-29 in Manila. */
 const NOW = '2026-09-29T06:00:00.000Z'
@@ -139,7 +140,7 @@ describe('summarizeCollections', () => {
 
     expect(summarizeCollections(roster, insights)).toEqual({
       tradingUnpaid: 2,
-      tradingUnpaidPhp: 1298,
+      tradingUnpaidPhp: 2 * MONTHLY_PRICE_PHP,
       neverPaid: 3,
       dormant: 1,
       isActivityKnown: true,

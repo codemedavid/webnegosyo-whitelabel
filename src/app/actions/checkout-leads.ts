@@ -23,6 +23,7 @@ import { requirePlatformPermission } from '@/lib/platform-staff/guard'
 import type { CheckoutLeadStatus } from '@/types/database'
 import { captureCheckoutLeadCreated } from '@/lib/posthog'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { recordPlatformAudit, type AuditClient } from '@/lib/audit/platform-audit'
 import { issueOnboardingLink } from '@/lib/onboarding/start'
 import { canSendSetupLink, invitePaidCustomerSchema } from '@/lib/onboarding/invite'
 import { applyLeadStatusWithLaunch, readLeadOnboarding } from '@/lib/onboarding/staff'
@@ -155,6 +156,20 @@ async function reportPurchaseIfPaid(leadId: string, status: CheckoutLeadStatus) 
 
 // ---- Store onboarding (/funnel plans) ----
 
+/**
+ * A set-up link opens a store build for whoever holds it, so who made one and
+ * for which lead goes on the platform change history. Never the link itself.
+ */
+async function auditSetupLink(actorId: string, leadId: string, reason: 'reissued' | 'paid_customer') {
+  await recordPlatformAudit(createAdminClient() as unknown as AuditClient, {
+    actorId,
+    tenantId: null,
+    action: 'onboarding.setup_link',
+    before: null,
+    after: { lead_id: leadId, reason },
+  })
+}
+
 export async function fetchLeadOnboarding(leadId: string) {
   await requirePlatformPermission('checkout_leads.view')
   return readLeadOnboarding(leadId)
@@ -165,7 +180,7 @@ export async function fetchLeadOnboarding(leadId: string) {
  * only — the console turns it into a ready-to-send message.
  */
 export async function issueLeadSetupLink(leadId: string): Promise<{ path: string | null; error: string | null }> {
-  await requirePlatformPermission('checkout_leads.edit')
+  const caller = await requirePlatformPermission('checkout_leads.edit')
   try {
     const { data: lead, error } = await createAdminClient().from('checkout_leads').select('status').eq('id', leadId).maybeSingle()
     if (error) throw new Error(error.message)
@@ -173,6 +188,7 @@ export async function issueLeadSetupLink(leadId: string): Promise<{ path: string
       return { path: null, error: 'Mark the payment as Paid first — the set-up link is only for paid customers.' }
     }
     const token = await issueOnboardingLink(leadId)
+    await auditSetupLink(caller.user.id, leadId, 'reissued')
     return { path: `/onboarding/${token}`, error: null }
   } catch (error) {
     return { path: null, error: error instanceof Error ? error.message : 'Could not create a link' }
@@ -186,7 +202,7 @@ export async function issueLeadSetupLink(leadId: string): Promise<{ path: string
 export async function invitePaidCustomer(input: unknown): Promise<
   { leadId: string; path: string; error: null } | { leadId: null; path: null; error: string }
 > {
-  await requirePlatformPermission('checkout_leads.edit')
+  const caller = await requirePlatformPermission('checkout_leads.edit')
   const parsed = invitePaidCustomerSchema.safeParse(input)
   if (!parsed.success) return { leadId: null, path: null, error: parsed.error.issues[0]?.message ?? 'Check the form.' }
 
@@ -194,6 +210,7 @@ export async function invitePaidCustomer(input: unknown): Promise<
   if (!created.data) return { leadId: null, path: null, error: created.error ?? 'The customer could not be saved.' }
   try {
     const token = await issueOnboardingLink(created.data.id)
+    await auditSetupLink(caller.user.id, created.data.id, 'paid_customer')
     return { leadId: created.data.id, path: `/onboarding/${token}`, error: null }
   } catch (error) {
     console.error('[checkout-leads] invite link failed', error instanceof Error ? error.message : error)

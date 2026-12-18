@@ -6,13 +6,13 @@
  */
 
 import { createAdminClient } from '@/lib/supabase/admin'
-import { createOnboardingToken } from './token'
+import { createOnboardingToken, onboardingLinkExpiry } from './token'
 import { createOnboarding, findOnboardingByLead, rotateOnboardingToken } from './repository'
 
 export async function startStoreOnboarding(leadId: string): Promise<string | null> {
   try {
     const { token, hash } = createOnboardingToken()
-    await createOnboarding(createAdminClient(), leadId, hash)
+    await createOnboarding(createAdminClient(), leadId, hash, onboardingLinkExpiry())
     return token
   } catch (error) {
     console.error('[onboarding] set-up wizard could not be opened', {
@@ -31,10 +31,11 @@ export async function issueOnboardingLink(leadId: string): Promise<string> {
   const admin = createAdminClient()
   const { token, hash } = createOnboardingToken()
   const existing = await findOnboardingByLead(admin, leadId)
+  const expiresAt = onboardingLinkExpiry()
   if (existing) {
-    await rotateOnboardingToken(admin, existing.id, hash)
+    await rotateOnboardingToken(admin, existing.id, hash, expiresAt)
   } else {
-    await createOnboarding(admin, leadId, hash)
+    await createOnboarding(admin, leadId, hash, expiresAt)
   }
   return token
 }

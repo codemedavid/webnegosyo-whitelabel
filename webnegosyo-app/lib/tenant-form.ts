@@ -250,14 +250,17 @@ function inputToNumber(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-/** Update payload for `tenants`. Never includes id or any branding column. */
+/**
+ * Update payload for `tenants`. Never includes id or any branding column.
+ * `is_active` is left out on purpose: switching a store on or off goes through
+ * the server's `set-active` action, which records it in the change history.
+ */
 export function toUpdatePayload(
   values: TenantFormValues
 ): Record<string, string | number | boolean | null> {
   return {
     name: values.name.trim(),
     slug: values.slug.trim(),
-    is_active: values.is_active,
     messenger_page_id: textToColumn(values.messenger_page_id),
     messenger_username: textToColumn(values.messenger_username),
     messenger_redirect_mode: values.messenger_redirect_mode,

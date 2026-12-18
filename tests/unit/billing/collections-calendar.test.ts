@@ -7,6 +7,7 @@ import {
   parseMonthKey,
   shiftMonthKey,
 } from '@/lib/billing/collections-calendar'
+import { MONTHLY_PRICE_PHP } from '@/lib/billing/plan'
 
 /** 2026-10-06 in Manila. */
 const NOW = '2026-10-06T04:00:00.000Z'
@@ -108,7 +109,7 @@ describe('buildCollectionsCalendar', () => {
 
     const day = calendar.weeks.flat().find((d) => d.dayKey === '2026-10-20')
     expect(day?.entries).toEqual([
-      expect.objectContaining({ tenantId: 'soon', kind: 'upcoming', amountPhp: 649 }),
+      expect.objectContaining({ tenantId: 'soon', kind: 'upcoming', amountPhp: MONTHLY_PRICE_PHP }),
     ])
   })
 
@@ -214,7 +215,7 @@ describe('buildCollectionsCalendar', () => {
     ])
 
     expect(calendar.totals).toEqual(
-      expect.objectContaining({ dueCount: 2, duePhp: 649 + 999, overdueCount: 1, overduePhp: 999 })
+      expect.objectContaining({ dueCount: 2, duePhp: MONTHLY_PRICE_PHP + 999, overdueCount: 1, overduePhp: 999 })
     )
   })
 })

@@ -7127,6 +7127,47 @@ export type Database = {
         }
         Relationships: []
       }
+      platform_audit_log: {
+        Row: {
+          action: string
+          actor_id: string | null
+          after: Json | null
+          before: Json | null
+          created_at: string
+          id: string
+          source: string | null
+          tenant_id: string | null
+        }
+        Insert: {
+          action: string
+          actor_id?: string | null
+          after?: Json | null
+          before?: Json | null
+          created_at?: string
+          id?: string
+          source?: string | null
+          tenant_id?: string | null
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          after?: Json | null
+          before?: Json | null
+          created_at?: string
+          id?: string
+          source?: string | null
+          tenant_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "platform_audit_log_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       platform_device_tokens: {
         Row: {
           channels: string[]
@@ -9474,6 +9515,7 @@ export type Database = {
           summary: Json | null
           tenant_id: string | null
           token_hash: string
+          token_expires_at: string | null
           updated_at: string
         }
         Insert: {
@@ -9492,6 +9534,7 @@ export type Database = {
           summary?: Json | null
           tenant_id?: string | null
           token_hash: string
+          token_expires_at?: string | null
           updated_at?: string
         }
         Update: {
@@ -9510,6 +9553,7 @@ export type Database = {
           summary?: Json | null
           tenant_id?: string | null
           token_hash?: string
+          token_expires_at?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -9679,6 +9723,7 @@ export type Database = {
           period_start: string
           recorded_by: string | null
           reference: string | null
+          receipt_path: string | null
           tenant_id: string
         }
         Insert: {
@@ -9692,6 +9737,7 @@ export type Database = {
           period_start: string
           recorded_by?: string | null
           reference?: string | null
+          receipt_path?: string | null
           tenant_id: string
         }
         Update: {
@@ -9705,6 +9751,7 @@ export type Database = {
           period_start?: string
           recorded_by?: string | null
           reference?: string | null
+          receipt_path?: string | null
           tenant_id?: string
         }
         Relationships: [

@@ -6,7 +6,8 @@
  * expiring soon, in grace, or blocked.
  */
 
-export const DEFAULT_MONTHLY_PRICE_PHP = 649;
+/** New-client monthly price; keep in step with `src/lib/billing/plan.ts`. Existing rows keep their own price. */
+export const DEFAULT_MONTHLY_PRICE_PHP = 999;
 export const DEFAULT_GRACE_DAYS = 3;
 export const DUE_SOON_WINDOW_DAYS = 7;
 
