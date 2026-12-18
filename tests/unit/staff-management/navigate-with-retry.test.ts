@@ -56,3 +56,19 @@ describe('navigateWithRetry', () => {
     expect(fake.assigned).toEqual([])
   })
 })
+
+describe('sameAddress', () => {
+  it('ignores the order and escaping of the query', async () => {
+    const { sameAddress } = await import('@/components/admin/date-range-picker/navigate-with-retry')
+    expect(sameAddress('/r?period=custom&from=2026-12-01&to=2026-12-03', '/r?to=2026-12-03&period=custom&from=2026-12-01')).toBe(true)
+    expect(sameAddress('/r?q=a%20b', '/r?q=a+b')).toBe(true)
+    expect(sameAddress('/r?period=today', '/r?period=yesterday')).toBe(false)
+    expect(sameAddress('/r?period=today', '/s?period=today')).toBe(false)
+  })
+
+  it('a pick whose address only differs in order counts as landed', async () => {
+    const fake = fakeDeps(() => '/s/admin/staff/1?period=custom&from=2026-12-10&to=2026-12-12&tab=drawers')
+    expect(await navigateWithRetry(NEW, fake.deps)).toBe('pushed')
+    expect(fake.pushes()).toBe(1)
+  })
+})

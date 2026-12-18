@@ -53,8 +53,16 @@ async function renderBar(overrides: Partial<React.ComponentProps<typeof import('
 const lastHref = () => mockPush.mock.calls.at(-1)?.[0]
 
 beforeEach(() => {
-  mockPush.mockClear()
+  mockPush.mockReset()
+  // A router that lands: the address follows each push, so the bar's
+  // check-and-retry stops at its first look.
+  mockPush.mockImplementation((href: string) => window.history.pushState({}, '', href))
+  window.history.replaceState({}, '', '/r')
   setWideScreen(true)
+})
+
+afterEach(() => {
+  jest.useRealTimers()
 })
 
 describe('ReportFilterBar', () => {
@@ -178,4 +186,46 @@ describe('ReportFilterBar', () => {
     await user.click(within(screen.getByRole('dialog', { name: 'Pick dates' })).getByRole('button', { name: 'Today' }))
     expect(lastHref()).toBe('/r?period=today&branch=b1&compare=0')
   })
+
+  describe('a quick pick the router drops (QA: 5 of 6 lost on Sales)', () => {
+    // The full-load step after the second miss is pinned in
+    // tests/unit/staff-management/navigate-with-retry.test.ts.
+    it('asks again for the same dates', async () => {
+      jest.useFakeTimers()
+      mockPush.mockImplementation(() => {})
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      await renderBar()
+      await user.click(screen.getByTestId('report-period-button'))
+      await user.click(within(screen.getByRole('dialog', { name: 'Pick dates' })).getByRole('button', { name: 'Yesterday' }))
+      expect(mockPush).toHaveBeenCalledTimes(1)
+      expect(lastHref()).toBe('/r?period=yesterday')
+
+      await jest.advanceTimersByTimeAsync(2500)
+      expect(mockPush).toHaveBeenCalledTimes(2)
+      expect(mockPush.mock.calls[1][0]).toBe('/r?period=yesterday')
+    })
+
+    it('stops at one push when the page changed', async () => {
+      jest.useFakeTimers()
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      await renderBar()
+      await user.click(screen.getByTestId('report-period-button'))
+      await user.click(within(screen.getByRole('dialog', { name: 'Pick dates' })).getByRole('button', { name: 'Yesterday' }))
+      await jest.advanceTimersByTimeAsync(6000)
+      expect(mockPush).toHaveBeenCalledTimes(1)
+    })
+
+    it('branch and Compare changes are checked the same way', async () => {
+      jest.useFakeTimers()
+      mockPush.mockImplementation(() => {})
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      await renderBar()
+      await user.click(screen.getByRole('switch', { name: 'Compare' }))
+      expect(mockPush).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(2500)
+      expect(mockPush).toHaveBeenCalledTimes(2)
+      expect(mockPush.mock.calls[1][0]).toBe(mockPush.mock.calls[0][0])
+    })
+  })
 })
+

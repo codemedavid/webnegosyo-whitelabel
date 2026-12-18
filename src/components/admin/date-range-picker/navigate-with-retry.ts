@@ -5,6 +5,9 @@
  * new dates were fetched but never shown. So after a pick we check the
  * address: if it still shows the old dates, ask once more, then load the page
  * outright. Nothing happens when the person has gone somewhere else meanwhile.
+ *
+ * Every date control that changes the address goes through here: the shared
+ * picker's own navigation and the Sales filter bar (dates, branch, Compare).
  */
 
 export const NAVIGATION_CHECK_MS = 2500
@@ -18,15 +21,28 @@ export interface NavigateDeps {
   wait: (ms: number) => Promise<void>
 }
 
+/**
+ * Two addresses name the same page when their path and query match, whatever
+ * the order of the query's parts or how they are escaped.
+ */
+export function sameAddress(a: string, b: string): boolean {
+  const key = (href: string) => {
+    const url = new URL(href, 'http://page.invalid')
+    const parts = [...url.searchParams.entries()].sort(([ka, va], [kb, vb]) => (ka === kb ? (va < vb ? -1 : va > vb ? 1 : 0) : ka < kb ? -1 : 1))
+    return `${url.pathname}?${new URLSearchParams(parts).toString()}`
+  }
+  return key(a) === key(b)
+}
+
 export async function navigateWithRetry(href: string, deps: NavigateDeps, checkMs = NAVIGATION_CHECK_MS): Promise<'pushed' | 'retried' | 'reloaded' | 'left'> {
   const before = deps.current()
   deps.push(href)
-  if (before === href) return 'pushed'
+  if (sameAddress(before, href)) return 'pushed'
   for (const step of ['retry', 'reload'] as const) {
     await deps.wait(checkMs)
     const now = deps.current()
-    if (now === href) return step === 'retry' ? 'pushed' : 'retried'
-    if (now !== before) return 'left'
+    if (sameAddress(now, href)) return step === 'retry' ? 'pushed' : 'retried'
+    if (!sameAddress(now, before)) return 'left'
     if (step === 'retry') deps.push(href)
     else deps.assign(href)
   }
