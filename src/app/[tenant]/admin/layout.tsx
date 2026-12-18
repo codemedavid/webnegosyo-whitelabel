@@ -8,7 +8,7 @@ import type { Tenant } from '@/types/database'
 import { canAccessStoreAdmin } from '@/lib/platform-staff/permissions'
 import { toAdminShellTenant } from '@/lib/admin-shell-tenant'
 import { PrelaunchBanner } from '@/components/admin/launch/prelaunch-banner'
-import { SubscriptionExpiryBanner } from '@/components/admin/subscription-expiry-banner'
+import { SubscriptionExpiryBanner } from '@/components/admin/subscription/subscription-expiry-banner'
 import { hasStartHere } from '@/lib/onboarding/start-here-eligibility'
 
 // Authenticated, per-request, never pre-rendered at build time (see the

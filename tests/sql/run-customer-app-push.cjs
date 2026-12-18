@@ -129,7 +129,13 @@ async function registration(db) {
   eq((await register(db, OTHER_STORE, OTHER_STORE_SESSION, 1)).ok, true, 'the same install at ANOTHER store is its own row')
   eq((await rows(db, 'select count(*)::int as n from public.customer_device_tokens where expo_token = $1', [token(1)]))[0].n, 2, 'one row per store')
 
-  for (let n = 10; n <= 16; n += 1) await register(db, STORE, ANA_SESSION, n)
+  // PGlite's clock_timestamp() only moves once a millisecond, so back-to-back
+  // registrations can share a timestamp and the trim then picks by random id.
+  // A 2 ms gap gives each install its own time, as on real Postgres.
+  for (let n = 10; n <= 16; n += 1) {
+    await register(db, STORE, ANA_SESSION, n)
+    await new Promise((resolve) => setTimeout(resolve, 2))
+  }
   eq(await tokensOf(db, ANA), [token(12), token(13), token(14), token(15), token(16)], 'a customer keeps at most 5 installs, newest first')
 
   await refused(db, () => db.query('select public.register_customer_app_push_token($1, $2, $3, $4, $5)', [STORE, ANA_SESSION, 'not-a-token', 'ios', null]),

@@ -220,3 +220,107 @@ describe('portion picks that deduct nothing', () => {
     expect(row.unrecipedOptionGroups ?? []).toEqual(['Add-ons'])
   })
 })
+
+describe('dishes set up per choice (a recipe on each size, none on the base)', () => {
+  // Live case (Xin Chao, 2026-12-17): Avocado Coffee had a recipe on 16 oz and
+  // on 22 oz and none on the dish itself. Every sale picks a size, so every
+  // sale deducts — but the workbench said "No recipe yet".
+  const size = {
+    id: 'g-size', name: 'Size', min_select: 1, max_select: 1, display_order: 0,
+    options: [
+      { id: 'o-16', name: '16 oz', price_modifier: 0, display_order: 0 },
+      { id: 'o-22', name: '22 oz', price_modifier: 20, display_order: 1 },
+    ],
+  }
+  const addons = {
+    id: 'g-add', name: 'Add-ons', selection_mode: 'quantity' as const, min_select: 0, max_select: null, display_order: 1,
+    options: [{ id: 'o-shot', name: 'Extra shot', price_modifier: 30, display_order: 0 }],
+  }
+  const coffee = { ...dish('m-avo', 'Avocado Coffee'), modifier_groups: [size, addons] } as MenuItem
+  const choiceRecipe = (id: string, optionId: string): Recipe =>
+    ({ id, tenant_id: 't1', target_type: 'modifier_option', menu_item_id: 'm-avo', modifier_option_id: optionId }) as Recipe
+
+  it('counts the dish as set up when every size carries ingredients', () => {
+    const [row] = buildRecipeCoverage(
+      [coffee],
+      [choiceRecipe('r16', 'o-16'), choiceRecipe('r22', 'o-22')],
+      [component('r16', 'avocado'), component('r22', 'avocado')],
+    )
+
+    expect(row).toEqual({
+      menuItemId: 'm-avo',
+      name: 'Avocado Coffee',
+      hasRecipe: true,
+      ingredientCount: 0,
+      choiceRecipes: ['16 oz', '22 oz'],
+    })
+  })
+
+  it('names the size that still deducts nothing', () => {
+    const [row] = buildRecipeCoverage([coffee], [choiceRecipe('r16', 'o-16')], [component('r16', 'avocado')])
+
+    expect(row).toMatchObject({ hasRecipe: true, choiceRecipes: ['16 oz'], choicesWithoutRecipe: ['22 oz'] })
+  })
+
+  it('does not count an optional add-on recipe: the dish sells without it', () => {
+    const [row] = buildRecipeCoverage([coffee], [choiceRecipe('r-shot', 'o-shot')], [component('r-shot', 'beans')])
+
+    expect(row).toMatchObject({ hasRecipe: false })
+    expect(row.choiceRecipes).toBeUndefined()
+  })
+
+  it('does not count a size recipe with no ingredients', () => {
+    const [row] = buildRecipeCoverage([coffee], [choiceRecipe('r16', 'o-16'), choiceRecipe('r22', 'o-22')], [])
+
+    expect(row).toMatchObject({ hasRecipe: false })
+  })
+
+  it('does not count a recipe on a size that is no longer on the dish', () => {
+    const [row] = buildRecipeCoverage([coffee], [choiceRecipe('r-old', 'o-gone')], [component('r-old', 'avocado')])
+
+    expect(row).toMatchObject({ hasRecipe: false })
+  })
+
+  it('reads a required legacy variation type the same way', () => {
+    const legacy = {
+      ...dish('m-avo', 'Avocado Coffee'),
+      variation_types: [{
+        id: 'vt', name: 'Size', is_required: true, display_order: 0,
+        options: [{ id: 'o-16', name: '16 oz', price_modifier: 0, display_order: 0 }],
+      }],
+    } as MenuItem
+    const recipe = { id: 'r16', tenant_id: 't1', target_type: 'variation_option', menu_item_id: 'm-avo', variation_option_id: 'o-16' } as Recipe
+
+    const [row] = buildRecipeCoverage([legacy], [recipe], [component('r16', 'avocado')])
+
+    expect(row).toMatchObject({ hasRecipe: true, choiceRecipes: ['16 oz'] })
+  })
+
+  it('keeps a base-recipe dish exactly as before, size recipes or not', () => {
+    const [row] = buildRecipeCoverage(
+      [coffee],
+      [baseRecipe('r-base', 'm-avo'), choiceRecipe('r22', 'o-22')],
+      [component('r-base', 'water'), component('r22', 'beans')],
+    )
+
+    expect(row).toMatchObject({ hasRecipe: true, ingredientCount: 1 })
+    expect(row.choiceRecipes).toBeUndefined()
+    expect(row.choicesWithoutRecipe).toBeUndefined()
+  })
+})
+
+describe('a choice recipe whose type and column disagree', () => {
+  it('is not counted, because a sale never matches it', () => {
+    const size = {
+      id: 'g', name: 'Size', min_select: 1, max_select: 1, display_order: 0,
+      options: [{ id: 'o-16', name: '16 oz', price_modifier: 0, display_order: 0 }],
+    }
+    const item = { ...dish('m1', 'Latte'), modifier_groups: [size] } as MenuItem
+    // Typed as an add-on, but the id sits in the modifier column: never spent.
+    const stray = { id: 'r1', tenant_id: 't1', target_type: 'addon', menu_item_id: 'm1', modifier_option_id: 'o-16' } as Recipe
+
+    const [row] = buildRecipeCoverage([item], [stray], [component('r1', 'milk')])
+
+    expect(row.hasRecipe).toBe(false)
+  })
+})

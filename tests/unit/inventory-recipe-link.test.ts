@@ -7,7 +7,7 @@
  * silently move no stock.
  */
 
-import { collectLinkedMenuItemIds } from '@/lib/inventory/recipe-link'
+import { collectLinkedMenuItemIds, dishesNeedingChoiceCheck } from '@/lib/inventory/recipe-link'
 
 const DISH_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const DISH_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -41,5 +41,43 @@ describe('collectLinkedMenuItemIds', () => {
     ])
 
     expect(linked).toEqual([DISH_B])
+  })
+})
+
+describe('dishes linked through a required choice', () => {
+  const sizes = {
+    id: DISH_A,
+    modifier_groups: [
+      {
+        id: 'g-size', name: 'Size', min_select: 1, max_select: 1, display_order: 0,
+        options: [{ id: 'o-16', name: '16 oz', price_modifier: 0, display_order: 0 }],
+      },
+      {
+        id: 'g-add', name: 'Add-ons', min_select: 0, max_select: null, display_order: 1,
+        options: [{ id: 'o-shot', name: 'Extra shot', price_modifier: 30, display_order: 0 }],
+      },
+    ],
+  } as never
+
+  it('asks for the option JSON only of dishes with a choice recipe and no base', () => {
+    const rows = [
+      { recipes: { menu_item_id: DISH_A, target_type: 'modifier_option', modifier_option_id: 'o-16' } },
+      { recipes: { menu_item_id: DISH_B, target_type: 'menu_item' } },
+      { recipes: { menu_item_id: DISH_B, target_type: 'modifier_option', modifier_option_id: 'o-x' } },
+    ]
+
+    expect(dishesNeedingChoiceCheck(rows)).toEqual([DISH_A])
+  })
+
+  it('links a dish whose every sale picks a size that carries ingredients', () => {
+    const rows = [{ recipes: { menu_item_id: DISH_A, target_type: 'modifier_option', modifier_option_id: 'o-16' } }]
+
+    expect(collectLinkedMenuItemIds(rows, [sizes])).toEqual([DISH_A])
+  })
+
+  it('does not link a dish through an optional add-on alone', () => {
+    const rows = [{ recipes: { menu_item_id: DISH_A, target_type: 'modifier_option', modifier_option_id: 'o-shot' } }]
+
+    expect(collectLinkedMenuItemIds(rows, [sizes])).toEqual([])
   })
 })
