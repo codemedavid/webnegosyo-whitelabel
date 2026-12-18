@@ -13,6 +13,7 @@ import {
   weekdayMonthDay,
 } from '@/lib/date-picker/picker-period'
 import { calendarWeeks, monthTitle, pickDay, spanDays, type DaySelection } from './calendar-model'
+import { browserNavigateDeps, navigateWithRetry } from './navigate-with-retry'
 
 /**
  * The date picker from the Staff management design: a preset button, a
@@ -110,7 +111,7 @@ export function DateRangePicker({
   const go = (query: PickedQuery) => {
     setIsOpen(false)
     if (onPick) onPick(query)
-    else router.push(hrefFor(query), { scroll: false })
+    else void navigateWithRetry(hrefFor(query), browserNavigateDeps((href) => router.push(href, { scroll: false })))
   }
 
   useEffect(() => {

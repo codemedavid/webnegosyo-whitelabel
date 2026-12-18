@@ -4,7 +4,8 @@ import type { CashPageContext } from '@/lib/cash/cash-page'
 import { listShiftRemittances, REMITTANCE_STATUSES, type Remittance } from '@/lib/cash/remittances'
 import { listServicePeriods, type ServicePeriod } from '@/lib/cash/service-periods'
 import { readCountAttempts } from '@/lib/cash/shift-counts'
-import { readShiftSales, type ShiftSalesReport } from '@/lib/cash/shift-sales'
+import type { ShiftSalesReport } from '@/lib/cash/shift-sales'
+import { readSalesForShifts, SHIFT_SALES_LOOKUP_LIMIT } from '@/lib/cash/shift-sales-batch'
 import { readShiftsForRange, summarizeCashShifts, type CashShift } from '@/lib/cash/shifts-read'
 import { withPickerQuery, queryOf } from '@/lib/date-picker/picker-period'
 import { createClient } from '@/lib/supabase/server'
@@ -14,25 +15,8 @@ import { CashLoadFailed, CashNotice } from '@/components/admin/cash/cash-states'
 import { buildShiftRows, shiftSalesTotal } from '@/components/admin/cash/shifts-model'
 import { ShiftsTable } from '@/components/admin/cash/shifts-table'
 
-/** A day's table reads each shift's sales; beyond this many the row says "Open to see". */
-const MAX_SALES_LOOKUPS = 40
-/** Parallel report calls per page: every store shares one database. */
-const SALES_CONCURRENCY = 4
-
 async function readSalesFor(db: SupabaseClient, shifts: readonly CashShift[]): Promise<Map<string, CashResult<ShiftSalesReport>>> {
-  const client = asCashRpcClient(db)
-  const queue = shifts.slice(0, MAX_SALES_LOOKUPS)
-  const results = new Map<string, CashResult<ShiftSalesReport>>()
-  let next = 0
-  async function worker(): Promise<void> {
-    while (next < queue.length) {
-      const shift = queue[next]
-      next += 1
-      results.set(shift.id, await readShiftSales(client, shift.id))
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(SALES_CONCURRENCY, queue.length) }, worker))
-  return results
+  return readSalesForShifts(asCashRpcClient(db), shifts.map((shift) => shift.id))
 }
 
 async function readPeriodsOrEmpty(db: SupabaseClient, tenantId: string): Promise<ServicePeriod[]> {
@@ -150,9 +134,9 @@ export async function CashShiftsSection({ context, isPlatformBackend }: { contex
           results below are complete.
         </CashNotice>
       )}
-      {shifts.length > MAX_SALES_LOOKUPS && (
+      {shifts.length > SHIFT_SALES_LOOKUP_LIMIT && (
         <CashNotice>
-          The first {MAX_SALES_LOOKUPS} shifts are added up here. Open any other shift to see its sales.
+          The first {SHIFT_SALES_LOOKUP_LIMIT} shifts are added up here. Open any other shift to see its sales.
         </CashNotice>
       )}
       <ShiftsTable
