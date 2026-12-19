@@ -193,6 +193,15 @@ describe('readShiftSales', () => {
     expect(result.ok && result.data.summary?.netCents).toBe(150000)
   })
 
+  it("passes the scope when asked for one (a drawer report asks for the cashier's own sales)", async () => {
+    const { client, calls } = clientReturning({ data: serverReport({ scope: 'cashier' }), error: null })
+
+    const result = await readShiftSales(client, SHIFT_ID, 'cashier')
+
+    expect(calls).toEqual([{ fn: 'report_shift_sales', args: { p_shift_id: SHIFT_ID, p_scope: 'cashier' } }])
+    expect(result.ok && result.data.summary?.netCents).toBe(150000)
+  })
+
   it('refuses a malformed shift id without calling the database', async () => {
     const { client, calls } = clientReturning({ data: serverReport(), error: null })
 

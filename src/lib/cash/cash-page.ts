@@ -18,6 +18,15 @@ import { nextBusinessDayKey, previousBusinessDayKey } from '@/lib/inventory/busi
 import { resolveBranchScope, type BranchScope } from '@/lib/outlets/branch-scope'
 import type { AppUserScopeRow } from '@/lib/queries/fetch-app-user-scope'
 import { hasPermission } from '@/lib/staff-permissions'
+import {
+  addDays,
+  parsePickerQuery,
+  resolvePickerPeriod,
+  withPickerQuery,
+  type PickerPeriod,
+  type PickerPresetKey,
+  type PickerQuery,
+} from '@/lib/date-picker/picker-period'
 
 export type CashRefusal = 'no_account' | 'other_store' | 'no_permission'
 
@@ -46,8 +55,18 @@ export function cashAccessFor(appUser: AppUserScopeRow | null, tenantId: string)
 export const CASH_TABS = ['accept', 'shifts', 'days', 'cashiers', 'settings'] as const
 export type CashTab = (typeof CASH_TABS)[number]
 
-/** The Cashiers tab looks back 30 or 90 business days. */
+/** The Cashiers tab used to look back 30 or 90 business days; `?range=90` still opens. */
 export type CashierRange = 30 | 90
+
+/** The date picker's default per tab: the Shifts tab opens on today, Cashiers on 30 days. */
+export function defaultPresetFor(tab: CashTab): PickerPresetKey {
+  return tab === 'cashiers' ? 'last_30_days' : 'today'
+}
+
+/** Tabs whose dates come from the date picker (Day closes keeps its one-day stepper). */
+export function usesPicker(tab: CashTab): boolean {
+  return tab === 'shifts' || tab === 'cashiers'
+}
 
 export interface CashOutlet {
   id: string
@@ -63,8 +82,10 @@ export interface CashPageContext {
   /** The store owner (or support): may receive or settle their own hand-over too. */
   isOwner: boolean
   tab: CashTab
-  /** Cashiers tab look-back. */
-  range: CashierRange
+  /** The picked business days of the Shifts and Cashiers tabs. */
+  period: PickerPeriod
+  /** The dates asked for in the URL could not be shown. */
+  periodError: string | null
   /** The business day shown, YYYY-MM-DD. */
   day: string
   /** The business day running now. */
@@ -129,7 +150,21 @@ export function buildCashPage(input: BuildCashPageInput): CashPageState {
   const { day, error } = resolveDay(first(input.searchParams.day), today)
   const tabParam = first(input.searchParams.tab)
   const tab: CashTab = CASH_TABS.find((known) => known === tabParam) ?? 'shifts'
-  const range: CashierRange = first(input.searchParams.range) === '90' ? 90 : 30
+  const defaultPreset = defaultPresetFor(tab)
+  let pickerQuery = parsePickerQuery(input.searchParams, defaultPreset)
+  if (first(input.searchParams.period) === null) {
+    // Links from before the date picker: `?day=` on Shifts, `?range=90` on Cashiers.
+    const legacyDay = first(input.searchParams.day)
+    if (tab === 'shifts' && legacyDay !== null && legacyDay !== today) {
+      pickerQuery = { preset: 'custom', from: legacyDay, to: legacyDay }
+    } else if (tab === 'cashiers' && first(input.searchParams.range) === '90') {
+      pickerQuery = { preset: 'custom', from: addDays(today, -89), to: today }
+    }
+  }
+  const { period, error: periodError } = resolvePickerPeriod(pickerQuery, input.now, {
+    schedule: input.schedule,
+    defaultPreset,
+  })
 
   const activeOutlets = input.outlets.filter((outlet) => outlet.isActive)
   const isMultiBranch = input.tenant.multiBranchEnabled && activeOutlets.length >= 2
@@ -145,7 +180,8 @@ export function buildCashPage(input: BuildCashPageInput): CashPageState {
       canChangeCutoff: access.canChangeCutoff,
       isOwner: access.isOwner,
       tab,
-      range,
+      period,
+      periodError: usesPicker(tab) ? periodError : null,
       day,
       today,
       previousDay: previousBusinessDayKey(day),
@@ -157,7 +193,7 @@ export function buildCashPage(input: BuildCashPageInput): CashPageState {
       outletNames,
       cutoffLabel: describeCutoff(cutoffMinutes).label,
       cutoffMinutes,
-      dayError: error,
+      dayError: usesPicker(tab) ? null : error,
     },
   }
 }
@@ -165,13 +201,14 @@ export function buildCashPage(input: BuildCashPageInput): CashPageState {
 /** `/<slug>/admin/cash?…`, keeping only what differs from the defaults. */
 export function cashHref(
   tenantSlug: string,
-  params: { tab?: CashTab; day?: string | null; branch?: string | null; today?: string; range?: CashierRange },
+  params: { tab?: CashTab; day?: string | null; branch?: string | null; today?: string; period?: PickerQuery | null },
 ): string {
-  const query = new URLSearchParams()
-  if (params.tab && params.tab !== 'shifts') query.set('tab', params.tab)
-  if (params.day && params.day !== params.today) query.set('day', params.day)
+  const tab = params.tab ?? 'shifts'
+  let query = new URLSearchParams()
+  if (tab !== 'shifts') query.set('tab', tab)
+  if (!usesPicker(tab) && params.day && params.day !== params.today) query.set('day', params.day)
   if (params.branch) query.set('branch', params.branch)
-  if (params.range === 90) query.set('range', '90')
+  if (usesPicker(tab) && params.period) query = withPickerQuery(query, params.period, defaultPresetFor(tab))
   const text = query.toString()
   return `/${encodeURIComponent(tenantSlug)}/admin/cash${text ? `?${text}` : ''}`
 }

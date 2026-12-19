@@ -1,5 +1,3 @@
-import Link from 'next/link'
-import { cashHref, type CashierRange } from '@/lib/cash/cash-page'
 import { formatSignedMoney } from '@/lib/reports/format'
 import { cn } from '@/lib/utils'
 import { stripBars, type CashierTrend } from './cashiers-model'
@@ -27,31 +25,17 @@ function Strip({ trend }: { trend: CashierTrend }) {
   )
 }
 
-export function CashiersView({ trends, range, tenantSlug, branch }: { trends: CashierTrend[]; range: CashierRange; tenantSlug: string; branch: string | null }) {
+export function CashiersView({ trends }: { trends: CashierTrend[] }) {
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-xl text-[13.5px] leading-snug text-wn-stone">
-          Each bar is one shift: above the line is over, below is short. A pattern to talk about, not a verdict. Shortages are recorded here,
-          never taken from anyone’s pay.
-        </p>
-        <nav aria-label="Look back" className="inline-flex gap-1 rounded-full bg-wn-sand p-1 ring-1 ring-wn-line">
-          {([30, 90] as const).map((days) => (
-            <Link
-              key={days}
-              href={cashHref(tenantSlug, { tab: 'cashiers', range: days, branch })}
-              aria-current={days === range ? 'page' : undefined}
-              className={cn('min-h-9 rounded-full px-3.5 py-2 text-[13.5px] font-bold', days === range ? 'bg-wn-ink text-white' : 'text-wn-ink hover:bg-white')}
-            >
-              {days} days
-            </Link>
-          ))}
-        </nav>
-      </div>
+      <p className="max-w-xl text-[13.5px] leading-snug text-wn-stone">
+        Each bar is one shift: above the line is over, below is short. A pattern to talk about, not a verdict. Shortages are recorded here,
+        never taken from anyone’s pay.
+      </p>
       {trends.length === 0 ? (
-        <p className="rounded-2xl bg-white px-5 py-6 text-[14px] text-wn-stone ring-1 ring-border">No shifts in the last {range} days.</p>
+        <p className="rounded-2xl bg-white px-5 py-6 text-[14px] text-wn-stone ring-1 ring-border">No shifts in these dates.</p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl bg-white ring-1 ring-border">
+        <div className="relative overflow-x-auto rounded-2xl bg-white ring-1 ring-border">
           <table className="w-full min-w-[760px] border-collapse text-left text-[14px] tabular-nums">
             <thead>
               <tr className="border-b border-wn-line text-[12px] font-bold uppercase tracking-[0.08em] text-wn-stone">

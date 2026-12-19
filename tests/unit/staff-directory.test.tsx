@@ -54,7 +54,14 @@ describe('StaffDirectory', () => {
   test('gives each person a card that opens their profile', () => {
     render(<StaffDirectory {...base} entries={[entry()]} />)
     const link = screen.getByRole('link', { name: /ana cruz/i })
-    expect(link).toHaveAttribute('href', '/resto/admin/staff/ana?period=7d')
+    expect(link).toHaveAttribute('href', '/resto/admin/staff/ana')
+    expect(screen.getByTestId('staff-card-ana')).toHaveTextContent('₱1,200')
+  })
+
+  test('carries the picked dates into the profile link', () => {
+    render(<StaffDirectory {...base} entries={[entry()]} linkQuery="period=custom&from=2026-12-01&to=2026-12-05" />)
+    const link = screen.getByRole('link', { name: /ana cruz/i })
+    expect(link).toHaveAttribute('href', '/resto/admin/staff/ana?period=custom&from=2026-12-01&to=2026-12-05')
     expect(screen.getByTestId('staff-card-ana')).toHaveTextContent('₱1,200')
   })
 

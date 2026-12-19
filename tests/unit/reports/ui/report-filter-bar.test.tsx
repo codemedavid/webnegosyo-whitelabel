@@ -8,12 +8,17 @@ import { installDomPolyfills, setWideScreen } from './dom-polyfills'
 import type { ReportFilterValue } from '@/components/admin/reports/report-filter-bar'
 
 const mockPush = jest.fn()
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push: mockPush }) }))
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mockPush }),
+  usePathname: () => '/r',
+  useSearchParams: () => new URLSearchParams(),
+}))
 
 installDomPolyfills()
 
 const PRESETS = [
   { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Yesterday' },
   { value: 'this_week', label: 'This week' },
   { value: 'last_week', label: 'Last week' },
   { value: 'custom', label: 'Custom' },
@@ -36,6 +41,7 @@ async function renderBar(overrides: Partial<React.ComponentProps<typeof import('
     <ReportFilterBar
       presets={PRESETS}
       value={BASE}
+      days={{ from: '2026-10-12', to: '2026-10-14' }}
       buildHref={buildHref}
       maxDays={92}
       today="2026-10-14"
@@ -47,61 +53,69 @@ async function renderBar(overrides: Partial<React.ComponentProps<typeof import('
 const lastHref = () => mockPush.mock.calls.at(-1)?.[0]
 
 beforeEach(() => {
-  mockPush.mockClear()
+  mockPush.mockReset()
+  // A router that lands: the address follows each push, so the bar's
+  // check-and-retry stops at its first look.
+  mockPush.mockImplementation((href: string) => window.history.pushState({}, '', href))
+  window.history.replaceState({}, '', '/r')
   setWideScreen(true)
 })
 
+afterEach(() => {
+  jest.useRealTimers()
+})
+
 describe('ReportFilterBar', () => {
-  it('pushes the preset into the URL, clearing custom dates', async () => {
+  it('pushes a preset from the picker into the URL, clearing custom dates', async () => {
     const user = userEvent.setup()
-    await renderBar({ value: { ...BASE, preset: 'custom', from: '2026-10-01', to: '2026-10-05' } })
-    await user.click(screen.getByRole('combobox', { name: 'Period' }))
-    await user.click(await screen.findByRole('option', { name: 'Last week' }))
+    await renderBar({ value: { ...BASE, preset: 'custom', from: '2026-10-01', to: '2026-10-05' }, days: { from: '2026-10-01', to: '2026-10-05' } })
+    await user.click(screen.getByTestId('report-period-button'))
+    const panel = screen.getByRole('dialog', { name: 'Pick dates' })
+    expect(within(panel).queryByRole('button', { name: /^Custom$/ })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(within(panel).getByRole('button', { name: 'Last week' }))
     expect(lastHref()).toBe('/r?period=last_week')
   })
 
-  it('shows a custom range as dates on the period button', async () => {
-    await renderBar({ value: { ...BASE, preset: 'custom', from: '2026-10-01', to: '2026-10-05' } })
-    expect(screen.getByRole('combobox', { name: 'Period' })).toHaveTextContent('Oct 1 – Oct 5')
+  it('shows a custom range as Custom plus its days', async () => {
+    await renderBar({ value: { ...BASE, preset: 'custom', from: '2026-10-01', to: '2026-10-05' }, days: { from: '2026-10-01', to: '2026-10-05' } })
+    expect(screen.getByTestId('report-period-button')).toHaveTextContent('Custom')
+    expect(screen.getByTestId('report-period-range')).toHaveTextContent('Oct 1 – 5')
   })
 
-  it('custom: does not navigate on pick, validates inline, applies a valid range', async () => {
+  it('shows a preset with the days it covers', async () => {
+    await renderBar()
+    expect(screen.getByTestId('report-period-button')).toHaveTextContent('This week')
+    expect(screen.getByTestId('report-period-range')).toHaveTextContent('Oct 12 – 14')
+  })
+
+  it('picks any range on the calendar and applies it', async () => {
     const user = userEvent.setup()
     await renderBar()
-    await user.click(screen.getByRole('combobox', { name: 'Period' }))
-    await user.click(await screen.findByRole('option', { name: 'Custom' }))
+    await user.click(screen.getByTestId('report-period-button'))
+    await user.click(screen.getByTestId('report-period-day-2026-10-01'))
     expect(mockPush).not.toHaveBeenCalled()
+    await user.click(screen.getByTestId('report-period-day-2026-10-05'))
+    await user.click(screen.getByTestId('report-period-apply'))
+    expect(lastHref()).toBe('/r?period=custom&from=2026-10-01&to=2026-10-05')
+  })
 
-    const inline = screen.getByTestId('report-filters-inline')
-    const from = within(inline).getByLabelText('From')
-    const to = within(inline).getByLabelText('To')
-    const apply = within(inline).getByRole('button', { name: 'Apply dates' })
+  it('a picked range that matches a preset becomes that preset', async () => {
+    const user = userEvent.setup()
+    await renderBar()
+    await user.click(screen.getByTestId('report-period-button'))
+    await user.click(screen.getByTestId('report-period-day-2026-10-13'))
+    await user.click(screen.getByTestId('report-period-apply'))
+    expect(lastHref()).toBe('/r?period=yesterday')
+  })
 
-    await user.clear(from)
-    await user.type(from, '2026-10-10')
-    await user.clear(to)
-    await user.type(to, '2026-10-05')
-    await user.click(apply)
-    expect(within(inline).getByRole('alert')).toHaveTextContent('The start date must be on or before the end date.')
-    expect(to).toHaveAttribute('aria-invalid', 'true')
-
-    await user.clear(to)
-    await user.type(to, '2026-10-20')
-    await user.click(apply)
-    expect(within(inline).getByRole('alert')).toHaveTextContent("The end date can't be after today.")
-
-    await user.clear(from)
-    await user.type(from, '2026-01-01')
-    await user.clear(to)
-    await user.type(to, '2026-10-14')
-    await user.click(apply)
-    expect(within(inline).getByRole('alert')).toHaveTextContent('Pick 92 days or fewer')
-    expect(mockPush).not.toHaveBeenCalled()
-
-    await user.clear(from)
-    await user.type(from, '2026-10-01')
-    await user.click(apply)
-    expect(lastHref()).toBe('/r?period=custom&from=2026-10-01&to=2026-10-14')
+  it('days after today and ranges longer than the limit cannot be picked', async () => {
+    const user = userEvent.setup()
+    await renderBar({ maxDays: 10 })
+    await user.click(screen.getByTestId('report-period-button'))
+    expect(screen.getByTestId('report-period-day-2026-10-15')).toBeDisabled()
+    await user.click(screen.getByTestId('report-period-day-2026-10-10'))
+    expect(screen.getByTestId('report-period-day-2026-09-30')).toBeDisabled()
+    expect(screen.getByTestId('report-period-day-2026-10-01')).toBeEnabled()
   })
 
   it('changes branch, and "All branches" clears it', async () => {
@@ -120,6 +134,7 @@ describe('ReportFilterBar', () => {
       <ReportFilterBar
         presets={PRESETS}
         value={{ ...BASE, branch: 'b1' }}
+        days={{ from: '2026-10-12', to: '2026-10-14' }}
         branches={branches}
         buildHref={buildHref}
         maxDays={92}
@@ -151,7 +166,7 @@ describe('ReportFilterBar', () => {
     expect(screen.getByText(/Your branch · Makati/)).toHaveTextContent('Your branch · Makati (locked)')
   })
 
-  it('on a phone: Filters · N opens a sheet holding the rest, and Custom opens it directly', async () => {
+  it('on a phone: Filters · N opens a sheet holding branch and Compare', async () => {
     const user = userEvent.setup()
     setWideScreen(false)
     await renderBar({ value: { ...BASE, branch: 'b1', compare: false }, branches: [{ value: 'b1', label: 'Makati' }] })
@@ -162,12 +177,55 @@ describe('ReportFilterBar', () => {
     expect(within(sheet).getByRole('switch', { name: 'Compare' })).not.toBeChecked()
     await user.click(within(sheet).getByRole('button', { name: 'Done' }))
     expect(screen.queryByRole('dialog', { name: 'Filters' })).not.toBeInTheDocument()
+  })
 
-    await user.click(screen.getByRole('combobox', { name: 'Period' }))
-    await user.click(await screen.findByRole('option', { name: 'Custom' }))
-    const customSheet = await screen.findByRole('dialog', { name: 'Filters' })
-    expect(within(customSheet).getByRole('group', { name: 'Custom dates' })).toBeInTheDocument()
-    await user.click(within(customSheet).getByRole('button', { name: 'Apply dates' }))
-    expect(lastHref()).toBe('/r?period=custom&from=2026-10-14&to=2026-10-14&branch=b1&compare=0')
+  it('keeps branch and Compare when the dates change', async () => {
+    const user = userEvent.setup()
+    await renderBar({ value: { ...BASE, branch: 'b1', compare: false }, branches: [{ value: 'b1', label: 'Makati' }] })
+    await user.click(screen.getByTestId('report-period-button'))
+    await user.click(within(screen.getByRole('dialog', { name: 'Pick dates' })).getByRole('button', { name: 'Today' }))
+    expect(lastHref()).toBe('/r?period=today&branch=b1&compare=0')
+  })
+
+  describe('a quick pick the router drops (QA: 5 of 6 lost on Sales)', () => {
+    // The full-load step after the second miss is pinned in
+    // tests/unit/staff-management/navigate-with-retry.test.ts.
+    it('asks again for the same dates', async () => {
+      jest.useFakeTimers()
+      mockPush.mockImplementation(() => {})
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      await renderBar()
+      await user.click(screen.getByTestId('report-period-button'))
+      await user.click(within(screen.getByRole('dialog', { name: 'Pick dates' })).getByRole('button', { name: 'Yesterday' }))
+      expect(mockPush).toHaveBeenCalledTimes(1)
+      expect(lastHref()).toBe('/r?period=yesterday')
+
+      await jest.advanceTimersByTimeAsync(2500)
+      expect(mockPush).toHaveBeenCalledTimes(2)
+      expect(mockPush.mock.calls[1][0]).toBe('/r?period=yesterday')
+    })
+
+    it('stops at one push when the page changed', async () => {
+      jest.useFakeTimers()
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      await renderBar()
+      await user.click(screen.getByTestId('report-period-button'))
+      await user.click(within(screen.getByRole('dialog', { name: 'Pick dates' })).getByRole('button', { name: 'Yesterday' }))
+      await jest.advanceTimersByTimeAsync(6000)
+      expect(mockPush).toHaveBeenCalledTimes(1)
+    })
+
+    it('branch and Compare changes are checked the same way', async () => {
+      jest.useFakeTimers()
+      mockPush.mockImplementation(() => {})
+      const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime })
+      await renderBar()
+      await user.click(screen.getByRole('switch', { name: 'Compare' }))
+      expect(mockPush).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(2500)
+      expect(mockPush).toHaveBeenCalledTimes(2)
+      expect(mockPush.mock.calls[1][0]).toBe(mockPush.mock.calls[0][0])
+    })
   })
 })
+

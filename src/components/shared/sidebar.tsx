@@ -398,7 +398,7 @@ export const adminSidebarItems: SidebarEntry[] = [
     children: [
       { label: 'Order Types', href: '/admin/order-types' },
       { label: 'Branches', href: '/admin/outlets' },
-      { label: 'Staff', href: '/admin/staff' },
+      { label: 'Staff management', href: '/admin/staff' },
       { label: 'Payment Methods', href: '/admin/payment-methods' },
       { label: 'Branding Studio', href: '/admin/branding' },
       { label: 'Receipt Studio', href: '/admin/receipt-editor' },

@@ -4,9 +4,11 @@ import { Breadcrumbs } from '@/components/shared/breadcrumbs'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { StaffAccessCard } from '@/components/admin/staff/staff-access-card'
 import { StaffDayHistory } from '@/components/admin/staff/staff-day-history'
-import { StaffPeriodTabs } from '@/components/admin/staff/staff-period-tabs'
+import { PeriodPicker } from '@/components/admin/date-range-picker/period-picker'
+import { DrawerReportView } from '@/components/admin/staff/drawer-report-view'
+import { StaffDrawerList } from '@/components/admin/staff/staff-drawer-list'
+import { StaffProfileTabs, parseProfileTab } from '@/components/admin/staff/staff-profile-tabs'
 import { StaffProfileHeader } from '@/components/admin/staff/staff-profile-header'
-import { StaffShiftHistory } from '@/components/admin/staff/staff-shift-history'
 import { StaffStat, StaffStatStrip } from '@/components/admin/staff/staff-stat'
 import { listStaffAction } from '@/app/actions/staff'
 import { getCachedTenantBySlug, getCachedCurrentUserRole } from '@/lib/cache'
@@ -14,15 +16,24 @@ import { createClient } from '@/lib/supabase/server'
 import { canManageStaff } from '@/lib/staff-permissions'
 import { canManageBranchStaff } from '@/lib/outlets/branch-scope'
 import { formatPeso } from '@/lib/outlets/branch-format'
-import { activityWindow, parseActivityPeriod } from '@/lib/staff-activity/activity-period'
+import { parsePickerQuery, queryOf, resolvePickerPeriod, withPickerQuery } from '@/lib/date-picker/picker-period'
+import { readCutoffScheduleForDisplay } from '@/lib/business-day/read-schedule'
+import { asCashRpcClient } from '@/lib/cash/cash-rpc'
+import {
+  buildDrawerReport,
+  buildWholeDayReport,
+  groupDrawersByDay,
+  type DrawerReport,
+} from '@/lib/staff-activity/drawer-report'
+import { drawerSalesTotal, readDrawerSales } from '@/lib/staff-activity/drawer-sales'
 import { loadOrderStatusEvents, loadStaffShifts } from '@/lib/staff-activity/staff-activity-service'
 import { buildStaffDirectory, groupActivityByDay } from '@/lib/staff-activity/staff-profile'
-import { formatShiftLength } from '@/lib/staff-activity/shift-summary'
+import { formatShiftLength, summarizeShifts } from '@/lib/staff-activity/shift-summary'
 import type { StaffRecord } from '@/lib/staff-service'
 
 interface StaffProfilePageProps {
   params: Promise<{ tenant: string; userId: string }>
-  searchParams: Promise<{ period?: string }>
+  searchParams: Promise<{ period?: string; from?: string; to?: string; tab?: string; drawer?: string; wd?: string }>
 }
 
 /**
@@ -57,14 +68,22 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
   const isBranchAdmin = !isOwner && canManageBranchStaff(caller, branchOutletId)
   if (!isOwner && !isBranchAdmin) notFound()
 
-  const period = parseActivityPeriod(query.period)
+  const supabase = await createClient()
   const nowMs = Date.now()
   const nowIso = new Date(nowMs).toISOString()
-  const window = activityWindow(period, nowMs)
+  const { schedule } = await readCutoffScheduleForDisplay(supabase, tenant.id)
+  const { period, error: periodError } = resolvePickerPeriod(parsePickerQuery(query, 'today'), nowMs, {
+    schedule,
+    defaultPreset: 'today',
+  })
+  const window = { startMs: period.start, endMs: period.end }
   const sinceIso = new Date(window.startMs).toISOString()
+  const untilIso = new Date(window.endMs - 1).toISOString()
+  const periodParams = withPickerQuery(new URLSearchParams(), queryOf(period), 'today')
 
-  const supabase = await createClient()
-  const [staffResult, outletRows, activity, shifts] = await Promise.all([
+  // A branch admin's drawers are read for their branch only, so other branches can't crowd them out.
+  const shiftOutlet = isBranchAdmin ? (branchOutletId ?? undefined) : undefined
+  const [staffResult, outletRows, activity, shifts, openShifts] = await Promise.all([
     listStaffAction(tenant.id),
     supabase
       .from('outlets')
@@ -73,6 +92,7 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
       .order('sort_order', { ascending: true }),
     loadOrderStatusEvents(tenant.id, {
       sinceIso,
+      untilIso,
       actorUserId: userId,
       // A branch admin reads their branch's events only, here as on the list.
       outletId: isBranchAdmin ? branchOutletId : undefined,
@@ -80,8 +100,14 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
       console.error('[staff] activity unavailable', error)
       return null
     }),
-    loadStaffShifts(tenant.id, { sinceIso, staffUserId: userId }).catch((error: unknown) => {
-      console.error('[staff] shifts unavailable', error)
+    loadStaffShifts(tenant.id, { sinceIso, staffUserId: userId, fromDay: period.from, toDay: period.to, outletId: shiftOutlet }).catch(
+      (error: unknown) => {
+        console.error('[staff] shifts unavailable', error)
+        return [] as Awaited<ReturnType<typeof loadStaffShifts>>
+      },
+    ),
+    loadStaffShifts(tenant.id, { sinceIso, staffUserId: userId, openOnly: true, outletId: shiftOutlet }).catch((error: unknown) => {
+      console.error('[staff] open drawers unavailable', error)
       return [] as Awaited<ReturnType<typeof loadStaffShifts>>
     }),
   ])
@@ -92,6 +118,9 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
   const visibleShifts = isBranchAdmin
     ? shifts.filter((shift) => shift.outletId === branchOutletId)
     : shifts
+  const visibleOpenShifts = isBranchAdmin
+    ? openShifts.filter((shift) => shift.outletId === branchOutletId)
+    : openShifts
   const member = roster.find((record) => record.user_id === userId) ?? null
   const outlets = (outletRows.data as { id: string; name: string }[] | null) ?? []
 
@@ -112,6 +141,7 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
     shifts: visibleShifts,
     window,
     nowMs,
+    openShifts: visibleOpenShifts,
   })
 
   // Neither an account nor a trace of one: this id is not a person here.
@@ -119,14 +149,70 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
 
   const days = groupActivityByDay(activity?.events ?? [], visibleShifts)
   const basePath = `/${tenantSlug}/admin/staff`
+  const profilePath = `${basePath}/${userId}`
   const { activity: summary, shifts: shiftTotals } = entry
+
+  // Drawers first for anyone who held one in these dates, like the design.
+  const tab = parseProfileTab(query.tab, visibleShifts.length > 0 ? 'drawers' : 'activity')
+  const hrefWith = (extra: Record<string, string>) => {
+    const params = new URLSearchParams(periodParams)
+    for (const [key, value] of Object.entries(extra)) params.set(key, value)
+    const text = params.toString()
+    return `${profilePath}${text ? `?${text}` : ''}`
+  }
+  const tabHrefs = {
+    activity: hrefWith({ tab: 'activity' }),
+    drawers: hrefWith({ tab: 'drawers' }),
+    access: hrefWith({ tab: 'access' }),
+  }
+
+  const drawerDays = groupDrawersByDay(visibleShifts)
+  const selectedShift = query.drawer ? visibleShifts.find((shift) => shift.id === query.drawer) ?? null : null
+  const selectedDay =
+    !selectedShift && query.wd ? drawerDays.find((day) => day.businessDay === query.wd && day.shifts.length > 0) ?? null : null
+  const drawerHref = (shiftId: string) => hrefWith({ tab: 'drawers', drawer: shiftId })
+  const wholeDayHref = (day: string) => hrefWith({ tab: 'drawers', wd: day })
+
+  // Sales by payment come through the caller's own session, so the database
+  // decides who sees a drawer's money.
+  const drawerSales =
+    tab === 'drawers' && visibleShifts.length > 0
+      ? await readDrawerSales(
+          asCashRpcClient(supabase),
+          [
+            ...(selectedShift ? [selectedShift.id] : []),
+            ...(selectedDay ? selectedDay.shifts.map((shift) => shift.id) : []),
+            ...visibleShifts.map((shift) => shift.id),
+          ].filter((id, index, ids) => ids.indexOf(id) === index),
+        ).catch((error: unknown) => {
+          console.error('[staff] drawer sales unavailable', error)
+          return null
+        })
+      : null
+  const salesCents = Object.fromEntries(
+    visibleShifts.map((shift) => [shift.id, drawerSalesTotal(drawerSales?.sales.get(shift.id)) ?? null]),
+  )
+
+  let report: DrawerReport | null = null
+  if (selectedShift) report = buildDrawerReport(selectedShift, drawerSales?.sales.get(selectedShift.id) ?? null)
+  else if (selectedDay) report = buildWholeDayReport(selectedDay.shifts, drawerSales?.sales ?? new Map())
+
+  // Earlier / later drawer of this person, inside the picked dates.
+  const ordered = [...visibleShifts].sort((a, b) => a.openedAt.localeCompare(b.openedAt))
+  const at = selectedShift ? ordered.findIndex((shift) => shift.id === selectedShift.id) : -1
+  const earlierHref = at > 0 ? drawerHref(ordered[at - 1].id) : null
+  const laterHref = at >= 0 && at < ordered.length - 1 ? drawerHref(ordered[at + 1].id) : null
+  const partHrefs = Object.fromEntries((selectedDay?.shifts ?? []).map((shift) => [shift.id, drawerHref(shift.id)]))
+  const drawerTotals = summarizeShifts(visibleShifts, nowMs)
+
+  const backQuery = periodParams.toString()
 
   return (
     <div className="space-y-6">
       <Breadcrumbs
         items={[
           { label: 'Dashboard', href: `/${tenantSlug}/admin` },
-          { label: 'Staff', href: basePath },
+          { label: 'Staff management', href: `${basePath}${backQuery ? `?${backQuery}` : ''}` },
           { label: entry.name },
         ]}
       />
@@ -134,109 +220,160 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
       <StaffProfileHeader
         entry={entry}
         outlets={outlets}
-        backHref={`${basePath}?period=${period}`}
+        backHref={`${basePath}${backQuery ? `?${backQuery}` : ''}`}
         nowMs={nowMs}
         nowIso={nowIso}
       />
 
-      <div className="flex justify-end">
-        <StaffPeriodTabs basePath={`${basePath}/${userId}`} period={period} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <StaffProfileTabs active={tab} hrefs={tabHrefs} />
+        {tab !== 'access' && (
+          <PeriodPicker period={period} defaultPreset="today" dropParams={['drawer', 'wd']} testId="profile-period" />
+        )}
       </div>
 
-      <StaffStatStrip>
-        <StaffStat
-          testId="profile-stat-rang-up"
-          label="Rang up"
-          value={formatPeso(summary.posSalesTotal)}
-          icon={<Receipt className="h-4 w-4" />}
-          hint={`${summary.posSales} counter sales`}
-        />
-        <StaffStat
-          testId="profile-stat-confirmed"
-          label="Confirmed"
-          value={String(summary.confirmed)}
-          icon={<ShoppingBag className="h-4 w-4" />}
-          hint={`${formatPeso(summary.confirmedTotal)} of web orders`}
-        />
-        <StaffStat
-          testId="profile-stat-completed"
-          label="Completed"
-          value={String(summary.completed)}
-          icon={<ShoppingBag className="h-4 w-4" />}
-          hint={summary.progressed === 0 ? 'Handed to the customer' : `${summary.progressed} moved along`}
-        />
-        <StaffStat
-          testId="profile-stat-cancelled"
-          label="Cancelled"
-          value={String(summary.cancelled)}
-          icon={<XCircle className="h-4 w-4" />}
-          tone={summary.cancelled > 0 ? 'warning' : 'default'}
-          hint={summary.cancelled === 0 ? 'None in this period' : 'Worth a look'}
-        />
-        <StaffStat
-          testId="profile-stat-shifts"
-          label="Shifts"
-          value={String(shiftTotals.count)}
-          icon={<Clock className="h-4 w-4" />}
-          hint={
-            shiftTotals.count === 0
-              ? 'No drawer opened'
-              : `${formatShiftLength(shiftTotals.workedMs)} on the floor`
-          }
-        />
-      </StaffStatStrip>
+      {periodError && (
+        <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          {periodError}
+        </p>
+      )}
 
-      {activity === null && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm">
-          <p className="font-medium">We couldn&apos;t load this person&apos;s order activity.</p>
-          <p className="mt-1 text-muted-foreground">
-            Shifts and account details below are still accurate. Please refresh, and contact support
-            if it keeps happening.
-          </p>
+      {tab === 'activity' && (
+        <>
+          <StaffStatStrip>
+            <StaffStat
+              testId="profile-stat-rang-up"
+              label="Rang up"
+              value={formatPeso(summary.posSalesTotal)}
+              icon={<Receipt className="h-4 w-4" />}
+              hint={`${summary.posSales} counter sales`}
+            />
+            <StaffStat
+              testId="profile-stat-confirmed"
+              label="Confirmed"
+              value={String(summary.confirmed)}
+              icon={<ShoppingBag className="h-4 w-4" />}
+              hint={`${formatPeso(summary.confirmedTotal)} of web orders`}
+            />
+            <StaffStat
+              testId="profile-stat-completed"
+              label="Completed"
+              value={String(summary.completed)}
+              icon={<ShoppingBag className="h-4 w-4" />}
+              hint={summary.progressed === 0 ? 'Handed to the customer' : `${summary.progressed} moved along`}
+            />
+            <StaffStat
+              testId="profile-stat-cancelled"
+              label="Cancelled"
+              value={String(summary.cancelled)}
+              icon={<XCircle className="h-4 w-4" />}
+              tone={summary.cancelled > 0 ? 'warning' : 'default'}
+              hint={summary.cancelled === 0 ? 'None in this period' : 'Worth a look'}
+            />
+            <StaffStat
+              testId="profile-stat-shifts"
+              label="Drawers"
+              value={String(shiftTotals.count)}
+              icon={<Clock className="h-4 w-4" />}
+              hint={
+                shiftTotals.count === 0
+                  ? 'No drawer opened'
+                  : `${formatShiftLength(shiftTotals.workedMs)} on the floor`
+              }
+            />
+          </StaffStatStrip>
+
+          {activity === null && (
+            <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm">
+              <p className="font-medium">We couldn&apos;t load this person&apos;s order activity.</p>
+              <p className="mt-1 text-muted-foreground">
+                Drawers and account details are still accurate. Please refresh, and contact support if it
+                keeps happening.
+              </p>
+            </div>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Day by day</CardTitle>
+              <CardDescription>
+                Every order they rang up, confirmed, completed or cancelled, grouped by business day.
+                Web orders count as work done, never as drawer cash.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <StaffDayHistory
+                days={days}
+                nowIso={nowIso}
+                nowMs={nowMs}
+                isTruncated={activity?.isTruncated ?? false}
+              />
+            </CardContent>
+          </Card>
+        </>
+      )}
+
+      {tab === 'drawers' && (
+        <div className={report ? 'grid items-start gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]' : 'max-w-3xl space-y-4'}>
+          <div className="space-y-4">
+            {!report && (
+              <section data-testid="drawer-summary" className="rounded-2xl border border-wn-line bg-white p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-wn-stone">Over/short</p>
+                    <p
+                      className={`text-[28px] font-extrabold tabular-nums ${
+                        drawerTotals.netVariance === null || drawerTotals.netVariance === 0
+                          ? 'text-emerald-700'
+                          : drawerTotals.netVariance < 0
+                            ? 'text-red-700'
+                            : 'text-amber-700'
+                      }`}
+                    >
+                      {drawerTotals.netVariance === null
+                        ? '—'
+                        : drawerTotals.netVariance === 0
+                          ? formatPeso(0)
+                          : `${drawerTotals.netVariance < 0 ? '−' : '+'}${formatPeso(Math.abs(drawerTotals.netVariance))}`}
+                    </p>
+                  </div>
+                  <p className="text-right text-[13.5px] text-wn-stone">
+                    {drawerTotals.count} {drawerTotals.count === 1 ? 'drawer' : 'drawers'}
+                    <br />
+                    {drawerTotals.countedCount - drawerTotals.shortCount - drawerTotals.overCount} balanced ·{' '}
+                    {drawerTotals.shortCount} short
+                    {drawerTotals.overCount ? ` · ${drawerTotals.overCount} over` : ''}
+                    {drawerTotals.openCount ? ` · ${drawerTotals.openCount} open` : ''}
+                  </p>
+                </div>
+              </section>
+            )}
+            <section className="overflow-hidden rounded-2xl border border-wn-line bg-white">
+              <p className="border-b border-wn-line px-4 py-3 text-[13.5px] font-bold text-wn-stone">
+                {visibleShifts.length} {visibleShifts.length === 1 ? 'drawer' : 'drawers'} in these dates
+              </p>
+              <StaffDrawerList
+                days={drawerDays}
+                salesCents={salesCents}
+                selected={selectedShift ? selectedShift.id : selectedDay ? `day:${selectedDay.businessDay}` : null}
+                drawerHref={drawerHref}
+                wholeDayHref={wholeDayHref}
+              />
+            </section>
+          </div>
+          {report && (
+            <DrawerReportView
+              report={report}
+              earlierHref={earlierHref}
+              laterHref={laterHref}
+              partHrefs={partHrefs}
+              salesNote={drawerSales?.note ?? null}
+            />
+          )}
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Day by day</CardTitle>
-            <CardDescription>
-              Every order they rang up, confirmed, completed or cancelled, grouped by trading day.
-              Web orders count as work done, never as drawer cash.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <StaffDayHistory
-              days={days}
-              nowIso={nowIso}
-              nowMs={nowMs}
-              isTruncated={activity?.isTruncated ?? false}
-            />
-          </CardContent>
-        </Card>
-
-        <Card className="h-fit">
-          <CardHeader>
-            <CardTitle>Shifts</CardTitle>
-            <CardDescription>
-              {shiftTotals.countedCount === 0
-                ? 'Drawers this person held.'
-                : shiftTotals.netVariance === 0
-                  ? 'Every counted drawer balanced.'
-                  : `Net ${formatPeso(Math.abs(shiftTotals.netVariance ?? 0))} ${
-                      (shiftTotals.netVariance ?? 0) < 0 ? 'short' : 'over'
-                    } across ${shiftTotals.countedCount} counted ${
-                      shiftTotals.countedCount === 1 ? 'drawer' : 'drawers'
-                    }.`}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <StaffShiftHistory shifts={visibleShifts} nowMs={nowMs} nowIso={nowIso} outlets={outlets} />
-          </CardContent>
-        </Card>
-      </div>
-
-      {member && !member.is_owner && (
+      {tab === 'access' && member && !member.is_owner && (
         <Card>
           <CardHeader>
             <CardTitle>Account &amp; access</CardTitle>
@@ -260,7 +397,7 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
         </Card>
       )}
 
-      {member?.is_owner && (
+      {tab === 'access' && member?.is_owner && (
         <Card>
           <CardContent className="py-6 text-sm text-muted-foreground">
             <Wallet className="mb-2 h-4 w-4" />
@@ -270,11 +407,11 @@ export default async function StaffProfilePage({ params, searchParams }: StaffPr
         </Card>
       )}
 
-      {!member && (
+      {tab === 'access' && !member && (
         <Card>
           <CardContent className="py-6 text-sm text-muted-foreground">
             This account has been removed from the store. Their record is kept so past orders and
-            shifts stay attributable.
+            drawers stay attributable.
           </CardContent>
         </Card>
       )}

@@ -21,7 +21,7 @@ jest.mock('recharts', () => {
     ),
   }
 })
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }), usePathname: () => '/shop/admin/reports/profit', notFound: jest.fn() }))
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }), usePathname: () => '/shop/admin/reports/profit', useSearchParams: () => new URLSearchParams(), notFound: jest.fn() }))
 jest.mock('server-only', () => ({}))
 type Reply = { data: unknown; error: { code?: string; message: string } | null }
 const replies = new Map<string, Reply | ((args: Record<string, unknown>) => Reply)>()

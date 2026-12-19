@@ -81,14 +81,22 @@ describe('buildCashPage', () => {
     })
   })
 
-  it('steps to a past day and offers the next one, but never a future day', () => {
-    const past = page(staff(), { day: '2026-10-20' })
-    const future = page(staff(), { day: '2026-10-30' })
-    const garbled = page(staff(), { day: '2026-02-31' })
+  it('steps Day closes to a past day and offers the next one, but never a future day', () => {
+    const past = page(staff(), { tab: 'days', day: '2026-10-20' })
+    const future = page(staff(), { tab: 'days', day: '2026-10-30' })
+    const garbled = page(staff(), { tab: 'days', day: '2026-02-31' })
 
     expect(past.kind === 'ready' && past.context.nextDay).toBe('2026-10-21')
     expect(future.kind === 'ready' && [future.context.day, future.context.dayError !== null]).toEqual(['2026-10-24', true])
     expect(garbled.kind === 'ready' && [garbled.context.day, garbled.context.dayError !== null]).toEqual(['2026-10-24', true])
+  })
+
+  it('says so when an old Shifts link asks for a future or garbled day, and shows today', () => {
+    const future = page(staff(), { day: '2026-10-30' })
+    const garbled = page(staff(), { day: '2026-02-31' })
+
+    expect(future.kind === 'ready' && [future.context.period.from, future.context.periodError !== null]).toEqual(['2026-10-24', true])
+    expect(garbled.kind === 'ready' && [garbled.context.period.from, garbled.context.periodError !== null]).toEqual(['2026-10-24', true])
   })
 
   it('pins a branch-locked account to its own branch whatever the URL asks, without a picker', () => {
@@ -122,14 +130,51 @@ describe('buildCashPage', () => {
     expect(junk.kind === 'ready' && junk.context.tab).toBe('shifts')
   })
 
-  it('opens Day closes and Cashiers (30 days unless ?range=90)', () => {
+  it('opens Day closes, and Cashiers on the last 30 business days', () => {
     const days = page(staff(), { tab: 'days' })
-    const cashiers = page(staff(), { tab: 'cashiers', range: '90' })
-    const odd = page(staff(), { tab: 'cashiers', range: '365' })
+    const cashiers = page(staff(), { tab: 'cashiers' })
 
     expect(days.kind === 'ready' && days.context.tab).toBe('days')
-    expect(cashiers.kind === 'ready' && [cashiers.context.tab, cashiers.context.range]).toEqual(['cashiers', 90])
-    expect(odd.kind === 'ready' && odd.context.range).toBe(30)
+    expect(cashiers.kind === 'ready' && cashiers.context.tab).toBe('cashiers')
+    // Business day Sat Oct 24 (2 AM on a 4 AM store), 30 days back.
+    expect(cashiers.kind === 'ready' && [cashiers.context.period.preset, cashiers.context.period.from, cashiers.context.period.to]).toEqual([
+      'last_30_days',
+      '2026-09-25',
+      '2026-10-24',
+    ])
+  })
+
+  it('still opens the old Cashiers links: ?range=90 is the last 90 days, anything else 30', () => {
+    const ninety = page(staff(), { tab: 'cashiers', range: '90' })
+    const odd = page(staff(), { tab: 'cashiers', range: '365' })
+
+    expect(ninety.kind === 'ready' && [ninety.context.period.preset, ninety.context.period.from, ninety.context.period.to]).toEqual([
+      'custom',
+      '2026-07-27',
+      '2026-10-24',
+    ])
+    expect(odd.kind === 'ready' && odd.context.period.preset).toBe('last_30_days')
+  })
+
+  it('opens Shifts on today’s business day, any picked range, and old ?day= links as that one day', () => {
+    const today = page(staff())
+    const week = page(staff(), { period: 'last_7_days' })
+    const range = page(staff(), { period: 'custom', from: '2026-10-01', to: '2026-10-10' })
+    const oldLink = page(staff(), { day: '2026-10-20' })
+
+    expect(today.kind === 'ready' && [today.context.period.from, today.context.period.to]).toEqual(['2026-10-24', '2026-10-24'])
+    expect(week.kind === 'ready' && [week.context.period.from, week.context.period.to]).toEqual(['2026-10-18', '2026-10-24'])
+    expect(range.kind === 'ready' && [range.context.period.from, range.context.period.to]).toEqual(['2026-10-01', '2026-10-10'])
+    expect(oldLink.kind === 'ready' && [oldLink.context.period.preset, oldLink.context.period.from]).toEqual(['custom', '2026-10-20'])
+  })
+
+  it('refuses a range longer than 93 days or in the future, and says so', () => {
+    const tooLong = page(staff(), { period: 'custom', from: '2026-01-01', to: '2026-10-10' })
+    const future = page(staff(), { period: 'custom', from: '2026-10-20', to: '2026-11-02' })
+
+    expect(tooLong.kind === 'ready' && tooLong.context.period.preset).toBe('today')
+    expect(tooLong.kind === 'ready' && tooLong.context.periodError).toMatch(/93 days/)
+    expect(future.kind === 'ready' && future.context.periodError).toMatch(/Showing today instead/)
   })
 
   it('marks the owner, who may receive or settle their own hand-over', () => {
@@ -149,6 +194,19 @@ describe('cashHref', () => {
   it('keeps only what differs from the defaults', () => {
     expect(cashHref('lolys', { tab: 'shifts', day: '2026-10-24', today: '2026-10-24' })).toBe('/lolys/admin/cash')
     expect(cashHref('lolys', { tab: 'settings' })).toBe('/lolys/admin/cash?tab=settings')
-    expect(cashHref('lolys', { day: '2026-10-20', today: '2026-10-24', branch: OUTLET_A })).toBe(`/lolys/admin/cash?day=2026-10-20&branch=${OUTLET_A}`)
+    expect(cashHref('lolys', { tab: 'days', day: '2026-10-20', today: '2026-10-24', branch: OUTLET_A })).toBe(
+      `/lolys/admin/cash?tab=days&day=2026-10-20&branch=${OUTLET_A}`,
+    )
+  })
+
+  it('writes the picked dates for Shifts and Cashiers, leaving out each tab’s default', () => {
+    expect(cashHref('lolys', { period: { preset: 'today', from: null, to: null } })).toBe('/lolys/admin/cash')
+    expect(cashHref('lolys', { period: { preset: 'custom', from: '2026-10-01', to: '2026-10-05' } })).toBe(
+      '/lolys/admin/cash?period=custom&from=2026-10-01&to=2026-10-05',
+    )
+    expect(cashHref('lolys', { tab: 'cashiers', period: { preset: 'last_30_days', from: null, to: null } })).toBe('/lolys/admin/cash?tab=cashiers')
+    expect(cashHref('lolys', { tab: 'cashiers', period: { preset: 'this_month', from: null, to: null } })).toBe(
+      '/lolys/admin/cash?tab=cashiers&period=this_month',
+    )
   })
 })

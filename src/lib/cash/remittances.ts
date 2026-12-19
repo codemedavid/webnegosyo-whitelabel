@@ -161,6 +161,41 @@ export async function listRemittances(db: SupabaseClient, query: ListQuery): Pro
   return (data ?? []).map(parseRemittance)
 }
 
+/** PostgREST keeps `in (…)` lists short. */
+const SHIFT_IDS_PER_READ = 100
+
+/**
+ * The end-of-shift remittances of these shifts, newest first, however many
+ * days they span (a long Cash > Shifts range would overflow the inbox cap).
+ */
+export async function listShiftRemittances(
+  db: SupabaseClient,
+  query: { tenantId: string; statuses: readonly RemittanceStatus[]; outletId: string | null; shiftIds: readonly string[] },
+): Promise<Remittance[]> {
+  const ids = [...new Set(query.shiftIds)]
+  const chunks = Array.from({ length: Math.ceil(ids.length / SHIFT_IDS_PER_READ) }, (_, index) =>
+    ids.slice(index * SHIFT_IDS_PER_READ, (index + 1) * SHIFT_IDS_PER_READ),
+  )
+  const answers = await Promise.all(
+    chunks.map((chunk) => {
+      let request = db
+        .from('cash_remittances')
+        .select(COLUMNS)
+        .eq('tenant_id', query.tenantId)
+        .in('status', [...query.statuses])
+        .in('shift_id', chunk)
+      if (query.outletId) request = request.eq('outlet_id', query.outletId)
+      return request.order('created_at', { ascending: false }).limit(chunk.length * 4)
+    }),
+  )
+  const rows: Remittance[] = []
+  for (const { data, error } of answers) {
+    if (error) throw new Error(`Could not read the remittances: ${error.message}`)
+    rows.push(...(data ?? []).map(parseRemittance))
+  }
+  return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+}
+
 export const REMITTANCE_FORBIDDEN_MESSAGE = 'Only the owner or someone who handles cash can receive this.'
 export const REMITTANCE_CHANGED_MESSAGE = 'Someone already answered this remittance. Reload to see what they did.'
 export const REMITTANCE_NOTE_REQUIRED = 'Say what happened. The cashier and the owner will see it.'

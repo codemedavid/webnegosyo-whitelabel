@@ -69,6 +69,7 @@ export function ReportHeader({ context, title, description, path, backHref, page
         <ReportFilters
           path={path}
           presets={context.presets}
+          days={{ from: context.period.from, to: context.period.to }}
           value={context.filter}
           branches={context.branchOptions}
           isBranchLocked={context.isBranchLocked}

@@ -1,25 +1,17 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
-import { useRouter } from 'next/navigation'
 import { SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
-import {
-  BranchSelect,
-  CompareSwitch,
-  CustomRangeFields,
-  LockedBranchChip,
-  TARGET_44,
-  type FilterOption,
-} from './filter-controls'
+import { DateRangePicker } from '@/components/admin/date-range-picker/date-range-picker'
+import { useNavigateWithRetry } from '@/components/admin/date-range-picker/use-navigate-with-retry'
+import { namePickedDays } from '@/lib/date-picker/picker-period'
+import { BranchSelect, CompareSwitch, LockedBranchChip, type FilterOption } from './filter-controls'
 
 /** The preset whose dates come from `from`/`to`. */
 export const CUSTOM_PRESET = 'custom'
-/** Matches Tailwind's `sm` breakpoint, where the bar stops collapsing. */
-const WIDE_QUERY = '(min-width: 640px)'
 
 export interface ReportFilterValue {
   preset: string
@@ -32,6 +24,10 @@ export interface ReportFilterValue {
 export interface ReportFilterBarProps {
   presets: FilterOption[]
   value: ReportFilterValue
+  /** The days the period covers now (resolved, also for a preset). */
+  days: { from: string; to: string }
+  /** The page's default preset (left out of the URL). */
+  defaultPreset?: string
   /** null/undefined = no branch chip (single-branch store). Include an Unassigned option if wanted. */
   branches?: FilterOption[] | null
   /** Branch accounts: a locked chip instead of a picker. */
@@ -48,42 +44,6 @@ export interface ReportFilterBarProps {
   /** false = no Compare switch (an export never compares periods). */
   hasCompare?: boolean
   className?: string
-}
-
-const RANGE_DATE = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-
-function rangeLabel(from: string, to: string): string {
-  const format = (day: string) => RANGE_DATE.format(new Date(`${day}T00:00:00Z`))
-  return from === to ? format(from) : `${format(from)} – ${format(to)}`
-}
-
-function isWideScreen(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true
-  return window.matchMedia(WIDE_QUERY).matches
-}
-
-interface PeriodSelectProps {
-  presets: FilterOption[]
-  value: string
-  text: string
-  onChange: (preset: string) => void
-}
-
-function PeriodSelect({ presets, value, text, onChange }: PeriodSelectProps) {
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label="Period" className={cn(TARGET_44, 'min-w-36 bg-white font-semibold')}>
-        <SelectValue>{text}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {presets.map((preset) => (
-          <SelectItem key={preset.value} value={preset.value}>
-            {preset.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
 }
 
 interface FiltersSheetProps {
@@ -122,10 +82,6 @@ type ControlsLayout = 'inline' | 'stacked'
 interface FilterControlsProps {
   layout: ControlsLayout
   value: ReportFilterValue
-  isCustomShown: boolean
-  today: string
-  maxDays: number
-  onApplyRange: (range: { from: string; to: string }) => void
   /** The branches to pick from, or null when there is no picker. */
   branchPicker: FilterOption[] | null | undefined
   isBranchLocked: boolean
@@ -135,14 +91,10 @@ interface FilterControlsProps {
   hasCompare: boolean
 }
 
-/** Custom dates, branch and Compare: one row on desktop, stacked in the sheet. */
+/** Branch and Compare: one row on desktop, stacked in the sheet. */
 function FilterControls({
   layout,
   value,
-  isCustomShown,
-  today,
-  maxDays,
-  onApplyRange,
   branchPicker,
   isBranchLocked,
   lockedBranchLabel,
@@ -152,17 +104,6 @@ function FilterControls({
 }: FilterControlsProps) {
   return (
     <>
-      {isCustomShown && (
-        <CustomRangeFields
-          key={`${value.from ?? ''}:${value.to ?? ''}`}
-          layout={layout}
-          initialFrom={value.from}
-          initialTo={value.to}
-          today={today}
-          maxDays={maxDays}
-          onApply={onApplyRange}
-        />
-      )}
       {isBranchLocked && <LockedBranchChip label={lockedBranchLabel} />}
       {!isBranchLocked && branchPicker && (
         <BranchSelect
@@ -177,21 +118,17 @@ function FilterControls({
   )
 }
 
-function presetLabel(value: ReportFilterValue, presets: FilterOption[], shown: string, isCustomPicked: boolean): string {
-  if (value.preset === CUSTOM_PRESET && value.from && value.to && !isCustomPicked) {
-    return rangeLabel(value.from, value.to)
-  }
-  return presets.find((preset) => preset.value === shown)?.label ?? 'Period'
-}
-
 /**
- * The shared report filter bar (plan §3.3). Desktop: period, custom dates,
- * branch, Compare in one row. Below 640px: `[This week ▾] [Filters · N]`, the
- * rest in a bottom sheet.
+ * The shared report filter bar (plan §3.3). Desktop: the date picker (presets
+ * plus any day or range on a calendar), branch, Compare in one row. Below
+ * 640px: `[This week ▾] [Filters · N]`, branch and Compare in a bottom sheet;
+ * the date picker opens its own sheet.
  */
 export function ReportFilterBar({
   presets,
   value,
+  days,
+  defaultPreset = 'this_week',
   branches,
   isBranchLocked = false,
   lockedBranchLabel,
@@ -202,39 +139,23 @@ export function ReportFilterBar({
   hasCompare = true,
   className,
 }: ReportFilterBarProps) {
-  const router = useRouter()
-  const [isCustomPicked, setIsCustomPicked] = useState(false)
   const [isSheetOpen, setIsSheetOpen] = useState(false)
 
-  const go = (next: ReportFilterValue) => router.push(buildHref(next), { scroll: false })
-  const isCustomShown = value.preset === CUSTOM_PRESET || isCustomPicked
+  // Through the picker's check-and-retry, so a pick made right after the page
+  // opens is never dropped (QA saw 5 of 6 quick picks lost on Sales).
+  const navigate = useNavigateWithRetry()
+  const go = (next: ReportFilterValue) => navigate(buildHref(next))
   const hasBranchPicker = !isBranchLocked && Array.isArray(branches) && branches.length > 0
   const activeCount = (hasBranchPicker && value.branch ? 1 : 0) + (hasCompare && value.compare !== defaultCompare ? 1 : 0)
+  const pickerPresets = presets
+    .filter((preset) => preset.value !== CUSTOM_PRESET)
+    .map((preset) => ({ key: preset.value, label: preset.label }))
+  const hasCompareOrBranch = hasCompare || isBranchLocked || hasBranchPicker
 
-  const choosePreset = (preset: string) => {
-    if (preset === CUSTOM_PRESET) {
-      setIsCustomPicked(true)
-      if (!isWideScreen()) setIsSheetOpen(true)
-      return
-    }
-    setIsCustomPicked(false)
-    go({ ...value, preset, from: null, to: null })
-  }
-  const applyRange = ({ from, to }: { from: string; to: string }) => {
-    setIsCustomPicked(false)
-    setIsSheetOpen(false)
-    go({ ...value, preset: CUSTOM_PRESET, from, to })
-  }
-
-  const presetValue = isCustomShown ? CUSTOM_PRESET : value.preset
   const controls = (layout: ControlsLayout) => (
     <FilterControls
       layout={layout}
       value={value}
-      isCustomShown={isCustomShown}
-      today={today}
-      maxDays={maxDays}
-      onApplyRange={applyRange}
       branchPicker={hasBranchPicker ? branches : null}
       isBranchLocked={isBranchLocked}
       lockedBranchLabel={lockedBranchLabel}
@@ -246,24 +167,35 @@ export function ReportFilterBar({
 
   return (
     <div role="group" aria-label="Report filters" className={cn('flex flex-wrap items-center gap-2', className)}>
-      <PeriodSelect
-        presets={presets}
-        value={presetValue}
-        text={presetLabel(value, presets, presetValue, isCustomPicked)}
-        onChange={choosePreset}
+      <DateRangePicker
+        presets={pickerPresets}
+        preset={value.preset}
+        from={days.from}
+        to={days.to}
+        today={today}
+        defaultPreset={defaultPreset}
+        maxDays={maxDays}
+        onPick={(picked) => go({ ...value, preset: picked.preset, from: picked.from, to: picked.to })}
+        nameRange={(from, to) => {
+          const named = namePickedDays(from, to, today)
+          return pickerPresets.some((preset) => preset.key === named) ? named : CUSTOM_PRESET
+        }}
+        testId="report-period"
       />
       <div data-testid="report-filters-inline" className="hidden flex-wrap items-center gap-2 sm:flex">
         {controls('inline')}
       </div>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => setIsSheetOpen(true)}
-        className="h-11 bg-white font-semibold sm:hidden"
-      >
-        <SlidersHorizontal aria-hidden />
-        {activeCount > 0 ? `Filters · ${activeCount}` : 'Filters'}
-      </Button>
+      {hasCompareOrBranch && (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => setIsSheetOpen(true)}
+          className="h-11 bg-white font-semibold sm:hidden"
+        >
+          <SlidersHorizontal aria-hidden />
+          {activeCount > 0 ? `Filters · ${activeCount}` : 'Filters'}
+        </Button>
+      )}
       <FiltersSheet isOpen={isSheetOpen} onOpenChange={setIsSheetOpen}>
         {controls('stacked')}
       </FiltersSheet>

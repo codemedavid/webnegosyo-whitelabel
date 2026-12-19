@@ -115,9 +115,10 @@ export default async function CashPage({ params, searchParams }: CashPageProps) 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
       <CashHeader context={context} />
-      {(context.dayError || scheduleRead.isFallback) && (
+      {(context.dayError || context.periodError || scheduleRead.isFallback) && (
         <div className="flex flex-col gap-2">
           {context.dayError && <CashNotice tone="warning">{context.dayError}</CashNotice>}
+          {context.periodError && <CashNotice tone="warning">{context.periodError}</CashNotice>}
           {scheduleRead.isFallback && (
             <CashNotice>{SCHEDULE_FALLBACK_NOTE}</CashNotice>
           )}
@@ -125,7 +126,7 @@ export default async function CashPage({ params, searchParams }: CashPageProps) 
       )}
       <CashTabs context={context} waitingCount={waitingCount} />
       <Suspense
-        key={`${context.tab}-${context.day}-${context.outletId ?? 'all'}-${context.range}`}
+        key={`${context.tab}-${context.day}-${context.outletId ?? 'all'}-${context.period.from}-${context.period.to}`}
         fallback={
           <>
             <KpiRowSkeleton />

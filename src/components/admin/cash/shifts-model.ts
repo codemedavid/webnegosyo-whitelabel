@@ -1,24 +1,16 @@
 /**
- * The Shifts table's rows: each shift with its sales figures (from
- * `report_shift_sales`) and its result. Pure, so "never a false ₱0" is
- * tested: a figure that is hidden, not loaded or failed stays a word.
+ * The Shifts table's rows: each shift with its own cashier's sales figures
+ * (`report_shift_drawer_totals`, the drawer report's figures) and its result.
+ * Pure, so "never a false ₱0" is tested: a figure that is hidden, not loaded
+ * or failed stays a word.
  */
 
-import type { CashResult } from '@/lib/cash/cash-rpc'
-import { cashAndNonCash, type ShiftSalesReport } from '@/lib/cash/shift-sales'
+import { salesFigures, type ShiftSalesFigures } from '@/lib/cash/shift-figures'
 import { remittanceDifferenceCents, type Remittance } from '@/lib/cash/remittances'
 import { judgeCashShift, type CashShift, type CashShiftVerdict } from '@/lib/cash/shifts-read'
 import { formatMoney } from '@/lib/reports/format'
 
-export type ShiftSalesFigures =
-  | { kind: 'ready'; netCents: number; cashCents: number; nonCashCents: number; receipts: number }
-  /** Blind count still open: pesos after the count. */
-  | { kind: 'hidden'; receipts: number }
-  /** The store's orders are not in the platform database. */
-  | { kind: 'unavailable' }
-  | { kind: 'failed'; message: string }
-  /** Not looked up (more shifts than the page reads at once). */
-  | { kind: 'not_loaded' }
+export { salesFigures, type ShiftSalesFigures }
 
 export interface ShiftTableRow {
   shift: CashShift
@@ -31,24 +23,9 @@ export interface ShiftTableRow {
   countAttempts: number | null
 }
 
-export function salesFigures(result: CashResult<ShiftSalesReport> | null): ShiftSalesFigures {
-  if (result === null) return { kind: 'not_loaded' }
-  if (!result.ok) return { kind: 'failed', message: result.error.message }
-  const report = result.data
-  if (report.source === 'unavailable') return { kind: 'unavailable' }
-  const split = cashAndNonCash(report)
-  if (report.hidden || report.summary === null || split === null) return { kind: 'hidden', receipts: report.receipts.length }
-  return {
-    kind: 'ready',
-    netCents: report.summary.netCents,
-    cashCents: split.cashCents,
-    nonCashCents: split.nonCashCents,
-    receipts: report.summary.orders,
-  }
-}
-
 export interface ShiftRowInputs {
-  sales: ReadonlyMap<string, CashResult<ShiftSalesReport>>
+  /** Shift id → its figures; absent = not looked up. */
+  figures: ReadonlyMap<string, ShiftSalesFigures>
   periodNames: ReadonlyMap<string, string>
   /** Shift id → its `kind: 'shift'` remittance. */
   remittances?: ReadonlyMap<string, Remittance>
@@ -60,7 +37,7 @@ export function buildShiftRows(shifts: readonly CashShift[], inputs: ShiftRowInp
   return shifts.map((shift) => ({
     shift,
     periodName: shift.servicePeriodId ? (inputs.periodNames.get(shift.servicePeriodId) ?? null) : null,
-    sales: salesFigures(inputs.sales.get(shift.id) ?? null),
+    sales: inputs.figures.get(shift.id) ?? { kind: 'not_loaded' },
     verdict: judgeCashShift(shift),
     remittance: inputs.remittances?.get(shift.id) ?? null,
     countAttempts: inputs.countAttempts ? (inputs.countAttempts.get(shift.id) ?? 0) : null,

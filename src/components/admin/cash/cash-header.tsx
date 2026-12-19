@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { CASH_TABS, cashHref, type CashPageContext, type CashTab } from '@/lib/cash/cash-page'
+import { CASH_TABS, cashHref, defaultPresetFor, usesPicker, type CashPageContext, type CashTab } from '@/lib/cash/cash-page'
+import { PeriodPicker } from '@/components/admin/date-range-picker/period-picker'
 import { CashBranchSelect } from './cash-branch-select'
 import { dayLabel } from './cash-format'
 
@@ -16,6 +17,7 @@ export function CashHeader({ context }: { context: CashPageContext }) {
       day: params.day === undefined ? context.day : params.day,
       branch: params.branch === undefined ? context.outletId : params.branch,
       today: context.today,
+      period: { preset: context.period.preset, from: context.period.from, to: context.period.to },
     })
   const branchHrefs = context.branchOptions
     ? Object.fromEntries([['', link({ branch: null })], ...context.branchOptions.map((option) => [option.value, link({ branch: option.value })])])
@@ -41,7 +43,15 @@ export function CashHeader({ context }: { context: CashPageContext }) {
               </span>
             )
           )}
-          <nav aria-label="Business day" className="flex items-center gap-1.5" hidden={context.tab !== 'shifts' && context.tab !== 'days'}>
+          {usesPicker(context.tab) && (
+            <PeriodPicker
+              period={context.period}
+              defaultPreset={defaultPresetFor(context.tab)}
+              dropParams={['day', 'range']}
+              testId="cash-period"
+            />
+          )}
+          <nav aria-label="Business day" className="flex items-center gap-1.5" hidden={context.tab !== 'days'}>
             <Link href={link({ day: context.previousDay })} className={STEP_CLASS} aria-label={`Previous day, ${dayLabel(context.previousDay)}`}>
               <ChevronLeft className="size-4" aria-hidden />
             </Link>

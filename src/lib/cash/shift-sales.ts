@@ -166,12 +166,25 @@ export const CASH_SALES_FAILED_MESSAGE = 'These sales couldn’t load. Try again
 
 const UUID = z.string().uuid()
 
+/**
+ * Whose sales a shift report covers (`report_shift_sales`'s p_scope):
+ * - 'window': the whole branch during the shift's hours (needs cash or reports access);
+ * - 'cashier': only the sales the drawer's own cashier rang in those hours.
+ * Left out, the database picks 'window' for whoever may read it.
+ */
+export type ShiftSalesScope = 'window' | 'cashier'
+
 /** One shift's sales: the holder, or a cash manager who reaches its branch (the database decides). */
-export function readShiftSales(client: CashRpcClient, shiftId: string): Promise<CashResult<ShiftSalesReport>> {
+export function readShiftSales(
+  client: CashRpcClient,
+  shiftId: string,
+  scope?: ShiftSalesScope,
+): Promise<CashResult<ShiftSalesReport>> {
   if (!UUID.safeParse(shiftId).success) {
     return Promise.resolve(cashFailure('invalid', 'That shift can’t be found.'))
   }
-  return callCashRpc(client, 'report_shift_sales', { p_shift_id: shiftId }, parseShiftSalesReport, {
+  const args: Record<string, unknown> = { p_shift_id: shiftId, ...(scope ? { p_scope: scope } : {}) }
+  return callCashRpc(client, 'report_shift_sales', args, parseShiftSalesReport, {
     forbiddenMessage: CASH_SALES_FORBIDDEN_MESSAGE,
     failedMessage: CASH_SALES_FAILED_MESSAGE,
   })
