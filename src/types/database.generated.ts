@@ -11966,6 +11966,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      auth_user_id_by_email: { Args: { p_email: string }; Returns: string }
       authorize_loyalty_sms_dispatch: {
         Args: {
           p_actor_id: string

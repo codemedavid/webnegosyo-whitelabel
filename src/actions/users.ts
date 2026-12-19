@@ -16,6 +16,11 @@ import {
   requirePlatformPermission,
 } from '@/lib/platform-staff/guard'
 import type { PlatformPermission } from '@/lib/platform-staff/permissions'
+import {
+  deleteOrLockLogin,
+  isEmailTakenError,
+  reuseDetachedLogin,
+} from '@/lib/auth/detached-login'
 
 // Schema for creating new admin user
 const createUserSchema = z.object({
@@ -197,19 +202,31 @@ export async function createTenantUser(input: {
       email_confirm: true,
     })
 
+    let userId: string
+    // A login left behind by an earlier removal (its delete was refused) is
+    // handed back here instead of blocking the email forever.
+    let isReusedLogin = false
     if (authError) {
-      return { error: authError.message }
-    }
-
-    if (!authData.user) {
+      if (!isEmailTakenError(authError)) {
+        return { error: authError.message }
+      }
+      const reused = await reuseDetachedLogin(adminClient, parsed.email, parsed.password)
+      if (reused.error !== undefined) {
+        return { error: reused.error }
+      }
+      userId = reused.userId
+      isReusedLogin = true
+    } else if (!authData.user) {
       return { error: 'Failed to create user' }
+    } else {
+      userId = authData.user.id
     }
 
     // Create app_users entry using admin client
     const { error: appUserError } = await adminClient
       .from('app_users')
       .insert({
-        user_id: authData.user.id,
+        user_id: userId,
         role: 'admin',
         tenant_id: parsed.tenant_id,
         // Denormalized so staff lists render without reading auth.users.
@@ -219,9 +236,14 @@ export async function createTenantUser(input: {
       } as any)
 
     if (appUserError) {
+      // A reused login had no store before this call: put it back the way it was.
+      if (isReusedLogin) {
+        await deleteOrLockLogin(adminClient, userId)
+        return { error: appUserError.message }
+      }
       // Cleanup: delete auth user if app_users insert fails
       let cleanupError: string | null = null
-      const { error: deleteError } = await adminClient.auth.admin.deleteUser(authData.user.id)
+      const { error: deleteError } = await adminClient.auth.admin.deleteUser(userId)
       if (deleteError) {
         cleanupError = deleteError.message || String(deleteError)
         console.error('Failed to cleanup auth user after app_users insert failure:', deleteError)
@@ -239,8 +261,8 @@ export async function createTenantUser(input: {
     return {
       success: true,
       user: {
-        user_id: authData.user.id,
-        email: authData.user.email || '',
+        user_id: userId,
+        email: parsed.email,
         is_owner: parsed.is_owner,
       }
     }
@@ -298,14 +320,16 @@ export async function removeTenantUser(userId: string, tenantId: string) {
       return { error: 'User not found for this tenant' }
     }
 
-    // Also delete the auth user using admin client
-    await adminClient.auth.admin.deleteUser(userId)
+    // Also delete the auth login. History tables can refuse that (see
+    // detached-login.ts); then the login is locked, and adding the same email
+    // again later reuses it.
+    const { warning } = await deleteOrLockLogin(adminClient, userId)
 
     // Revalidate pages
     revalidatePath(`/superadmin/tenants/${tenantId}`)
     revalidatePath('/superadmin/tenants')
 
-    return { success: true }
+    return warning ? { success: true, warning } : { success: true }
   } catch (err) {
     console.error('removeTenantUser error:', err)
     return { error: err instanceof Error ? err.message : 'An unexpected error occurred' }
