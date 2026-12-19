@@ -68,6 +68,8 @@ export default async function AdminBranchPage({
         tenantSlug={tenantSlug}
         outlet={entry.outlet}
         mapboxEnabled={tenant.mapbox_enabled ?? false}
+        storeHours={tenant.operating_hours ?? null}
+        enforcesHours={tenant.enforce_operating_hours === true}
         outlets={outlets.map((outlet) => ({ id: outlet.id, name: outlet.name }))}
         members={entry.staff}
         storeWideMembers={roster.storeWideStaff}

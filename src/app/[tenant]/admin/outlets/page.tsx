@@ -69,6 +69,8 @@ export default async function AdminOutletsPage({
         tenantId={tenant.id}
         tenantSlug={tenantSlug}
         mapboxEnabled={tenant.mapbox_enabled ?? false}
+        storeHours={tenant.operating_hours ?? null}
+        enforcesHours={tenant.enforce_operating_hours === true}
         initialOutlets={outlets}
         staff={staff}
         metricRows={metricRows}

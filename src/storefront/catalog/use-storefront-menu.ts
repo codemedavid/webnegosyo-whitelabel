@@ -104,7 +104,10 @@ export function useStorefrontMenu({ tenant, categories, allMenuItems: storeWideM
 
   // Operating-hours enforcement. Resolves after mount (the page is ISR-cached, so
   // the server's answer would be stale) and re-checks every minute.
-  const openStatus = useStoreOpenStatus(tenant)
+  // A chosen branch answers with its own hours; before one is chosen the menu
+  // stays open while the store or any branch with its own week is.
+  const isMultiBranch = isMultiBranchEnabled(tenant)
+  const openStatus = useStoreOpenStatus(tenant, isMultiBranch ? { selectedOutlet: branchSelection.outlet, outlets } : undefined)
 
   // A multi-branch storefront that could not load its branches must not quietly
   // serve the single-location flow — that is how an order reaches the wrong

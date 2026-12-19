@@ -203,6 +203,7 @@ export function OutletSplash({
                   : () => setHasStarted(false)
             }
             onSelect={(outletId) => onSelect(outletId, pickerMode)}
+            storeHours={tenant ?? null}
             currentOutletId={currentOutletId}
             now={now}
           />

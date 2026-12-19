@@ -1,59 +1,41 @@
 'use client'
 
 import { useState } from 'react'
-import { Clock, Save, Copy } from 'lucide-react'
+import Link from 'next/link'
+import { Clock, Save } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { toast } from 'sonner'
 import { updateOperatingHoursAction } from '@/actions/tenants'
+import { OperatingHoursEditor } from '@/components/admin/hours/operating-hours-editor'
 import { buildDefaultOperatingHours, normalizeOperatingHours, type OperatingHours } from '@/lib/operating-hours'
-
-// Monday-first display order (Sunday last) — the keys still map to Date.getDay().
-const DAY_LABELS: { key: string; label: string }[] = [
-  { key: '1', label: 'Monday' },
-  { key: '2', label: 'Tuesday' },
-  { key: '3', label: 'Wednesday' },
-  { key: '4', label: 'Thursday' },
-  { key: '5', label: 'Friday' },
-  { key: '6', label: 'Saturday' },
-  { key: '0', label: 'Sunday' },
-]
 
 interface OperatingHoursCardProps {
   tenantId: string
   initialHours: OperatingHours | null
   initialTimezone: string | null
   initialEnforce: boolean
+  /** Branches running their own week instead of these hours (multi-branch stores). */
+  branchesWithOwnHours?: number
+  /** Where those branches are edited. */
+  branchesHref?: string
 }
 
-export function OperatingHoursCard({ tenantId, initialHours, initialTimezone, initialEnforce }: OperatingHoursCardProps) {
+export function OperatingHoursCard({
+  tenantId,
+  initialHours,
+  initialTimezone,
+  initialEnforce,
+  branchesWithOwnHours = 0,
+  branchesHref,
+}: OperatingHoursCardProps) {
   const [hours, setHours] = useState<OperatingHours>(
     () => normalizeOperatingHours(initialHours) ?? buildDefaultOperatingHours()
   )
   const [enforce, setEnforce] = useState(initialEnforce)
   const [isSaving, setIsSaving] = useState(false)
   const timezone = initialTimezone || 'Asia/Manila'
-
-  // Immutable update — never mutate the existing hours object.
-  const updateDay = (key: string, patch: Partial<{ closed: boolean; open: string; close: string }>) => {
-    setHours((prev) => ({
-      ...prev,
-      [key]: { ...(prev[key] ?? { closed: false, open: '09:00', close: '21:00' }), ...patch },
-    }))
-  }
-
-  const copyMondayToAll = () => {
-    const monday = hours['1']
-    if (!monday) return
-    setHours((prev) => {
-      const next: OperatingHours = { ...prev }
-      for (const { key } of DAY_LABELS) next[key] = { ...monday }
-      return next
-    })
-    toast.success("Applied Monday's hours to every day")
-  }
 
   const handleSave = async () => {
     setIsSaving(true)
@@ -100,46 +82,26 @@ export function OperatingHoursCard({ tenantId, initialHours, initialTimezone, in
           />
         </div>
 
-        {DAY_LABELS.map(({ key, label }) => {
-          const day = hours[key] ?? { closed: false, open: '09:00', close: '21:00' }
-          return (
-            <div key={key} className="flex flex-wrap items-center gap-3 border-b pb-3 last:border-b-0 last:pb-0">
-              <div className="w-28 font-medium">{label}</div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  checked={!day.closed}
-                  onCheckedChange={(open) => updateDay(key, { closed: !open })}
-                  aria-label={`${label} open`}
-                />
-                <span className="text-sm text-muted-foreground w-14">{day.closed ? 'Closed' : 'Open'}</span>
-              </div>
-              {!day.closed && (
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="time"
-                    value={day.open}
-                    onChange={(e) => updateDay(key, { open: e.target.value })}
-                    className="w-32"
-                    aria-label={`${label} opening time`}
-                  />
-                  <span className="text-muted-foreground">to</span>
-                  <Input
-                    type="time"
-                    value={day.close}
-                    onChange={(e) => updateDay(key, { close: e.target.value })}
-                    className="w-32"
-                    aria-label={`${label} closing time`}
-                  />
-                </div>
-              )}
-            </div>
-          )
-        })}
+        <OperatingHoursEditor
+          hours={hours}
+          onChange={setHours}
+          onCopiedMonday={() => toast.success("Applied Monday's hours to every day")}
+        />
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <Button variant="outline" size="sm" onClick={copyMondayToAll}>
-            <Copy className="mr-2 h-4 w-4" /> Copy Monday to all
-          </Button>
+        {branchesWithOwnHours > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {branchesWithOwnHours === 1
+              ? '1 branch uses its own hours instead of these.'
+              : `${branchesWithOwnHours} branches use their own hours instead of these.`}{' '}
+            {branchesHref ? (
+              <Link href={branchesHref} className="underline underline-offset-2 hover:text-foreground">
+                Edit them in Branches
+              </Link>
+            ) : null}
+          </p>
+        )}
+
+        <div className="flex justify-end pt-2">
           <Button onClick={handleSave} disabled={isSaving}>
             <Save className="mr-2 h-4 w-4" /> {isSaving ? 'Saving…' : 'Save Hours'}
           </Button>

@@ -24,15 +24,18 @@ import { Loader2 } from 'lucide-react'
 import { OutletPickerScreen, type PickerOutlet } from '@/components/customer/outlet-picker-screen'
 import { OUTLET_MODE_LABELS } from '@/lib/outlets/outlet-modes'
 import type { RankedOutlet } from '@/lib/outlets/nearest-outlet'
+import type { StoreWeek } from '@/lib/outlets/outlet-card'
 import type { UseCheckoutOutletResult } from '@/hooks/use-checkout-outlet'
 
 interface CheckoutOutletScreenProps {
   outlet: UseCheckoutOutletResult
+  /** The store's week: what a branch on "Same as store hours" shows. */
+  storeHours?: StoreWeek | null
 }
 
 const DROPPED_MESSAGE = 'That branch no longer offers this order type. Please pick another.'
 
-export function CheckoutOutletScreen({ outlet }: CheckoutOutletScreenProps) {
+export function CheckoutOutletScreen({ outlet, storeHours = null }: CheckoutOutletScreenProps) {
   /**
    * One clock reading for the life of the screen.
    *
@@ -81,6 +84,7 @@ export function CheckoutOutletScreen({ outlet }: CheckoutOutletScreenProps) {
         notice={outlet.droppedReason === 'order-type-changed' ? DROPPED_MESSAGE : null}
         onSelect={outlet.select}
         now={now}
+        storeHours={storeHours}
       />
     </div>
   )

@@ -20,6 +20,10 @@ interface BranchDirectoryProps {
   tenantSlug: string
   /** Tenant flag: when off the address field falls back to plain text entry. */
   mapboxEnabled?: boolean
+  /** The store's opening hours (what a branch on "Same as store" follows). */
+  storeHours?: unknown
+  /** The store's "Close the storefront outside these hours" switch. */
+  enforcesHours?: boolean
   initialOutlets: Outlet[]
   /** Every admin account on the store, owner included; the roster filters it. */
   staff: readonly RosterStaff[]
@@ -44,6 +48,8 @@ export function BranchDirectory({
   tenantId,
   tenantSlug,
   mapboxEnabled = false,
+  storeHours = null,
+  enforcesHours = false,
   initialOutlets,
   staff,
   metricRows,
@@ -142,6 +148,9 @@ export function BranchDirectory({
         mapboxEnabled={mapboxEnabled}
         tenantId={tenantId}
         outlet={null}
+        storeHours={storeHours}
+        enforcesHours={enforcesHours}
+        storeHoursHref={`/${tenantSlug}/admin/settings/hours`}
         isSaving={isBusy}
         onCancel={() => setIsCreating(false)}
         onSubmit={handleCreate}

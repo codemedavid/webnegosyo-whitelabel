@@ -26,6 +26,7 @@ import { useStoreOpenStatus } from '@/hooks/use-store-open-status'
 import { StoreClosedBanner } from '@/components/customer/store-closed-banner'
 import { STORE_CLOSED_MESSAGE } from '@/lib/store-open-status'
 import { isMenuItemOrderable } from '@/lib/menu-item-availability'
+import { isMultiBranchEnabled } from '@/lib/outlets/multi-branch-flag'
 import { useBranchPricing } from '@/hooks/use-branch-pricing'
 import { useStockCeilings, useOptionStockCeilings, selectCeiling } from '@/hooks/use-stock-ceilings'
 import { configurationCeiling, soldOutOptionIds } from '@/lib/inventory/option-availability'
@@ -212,7 +213,12 @@ export const ProductDetailContent = memo(function ProductDetailContent({
     )
     // Operating-hours enforcement: resolves after mount (this page is cached), so
     // the closed notice and the disabled actions appear a frame after hydration.
-    const openStatus = useStoreOpenStatus(tenant)
+    const openStatus = useStoreOpenStatus(
+        tenant,
+        isMultiBranchEnabled(tenantProp)
+            ? { selectedOutlet: branchPricing.selectedOutlet, outlets: branchPricing.outlets }
+            : undefined
+    )
     const isOrderable = isMenuItemOrderable(item)
     const showEditTools = isBrandAdmin && !isBrandingPreview
     const branding = useMemo(

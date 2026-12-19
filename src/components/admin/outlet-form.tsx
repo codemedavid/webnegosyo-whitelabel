@@ -1,12 +1,15 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { MapPin } from 'lucide-react'
+import { Clock, MapPin } from 'lucide-react'
+import { OperatingHoursEditor } from '@/components/admin/hours/operating-hours-editor'
+import { buildDefaultOperatingHours, normalizeOperatingHours, type OperatingHours } from '@/lib/operating-hours'
 import { AddressAutocomplete } from '@/components/shared/address-autocomplete'
 import { StorePinMismatchNotice, useStorePinCheck } from '@/components/admin/store-pin-check'
 import { parseLatLng } from '@/lib/maps/apple/mapkit-address'
@@ -33,9 +36,25 @@ interface OutletFormProps {
   onSubmit: (input: OutletWriteInput) => void
   /** Lets the form ask "is the pin where the address says?" before saving. */
   tenantId?: string | null
+  /** The store's week: what "Same as store hours" means, and the starting point for a branch's own. */
+  storeHours?: unknown
+  /** The store's "Close the storefront outside these hours" switch. */
+  enforcesHours?: boolean
+  /** Where the store's hours are edited. */
+  storeHoursHref?: string
 }
 
-export function OutletForm({ outlet, mapboxEnabled = true, isSaving, onCancel, onSubmit, tenantId = null }: OutletFormProps) {
+export function OutletForm({
+  outlet,
+  mapboxEnabled = true,
+  isSaving,
+  onCancel,
+  onSubmit,
+  tenantId = null,
+  storeHours = null,
+  enforcesHours = false,
+  storeHoursHref,
+}: OutletFormProps) {
   const { mismatchKm, ensurePinMatchesAddress } = useStorePinCheck(tenantId)
   const [draft, setDraft] = useState<OutletDraft>(
     outlet ? outletToDraft(outlet) : EMPTY_OUTLET_DRAFT
@@ -44,6 +63,19 @@ export function OutletForm({ outlet, mapboxEnabled = true, isSaving, onCancel, o
 
   const set = <K extends keyof OutletDraft>(key: K, value: OutletDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }))
+
+  // The week the owner last edited, kept while "Same as store" is picked so
+  // flipping back and forth never throws their changes away.
+  const [ownHours, setOwnHours] = useState<OperatingHours>(
+    () => normalizeOperatingHours(draft.operating_hours) ?? normalizeOperatingHours(storeHours) ?? buildDefaultOperatingHours()
+  )
+  const usesOwnHours = draft.operating_hours !== null
+
+  const setUsesOwnHours = (own: boolean) => set('operating_hours', own ? ownHours : null)
+  const changeOwnHours = (next: OperatingHours) => {
+    setOwnHours(next)
+    set('operating_hours', next)
+  }
 
   const slugPreview = previewOutletSlug(draft)
   const hasPin = draft.latitude !== '' && draft.longitude !== ''
@@ -199,6 +231,34 @@ export function OutletForm({ outlet, mapboxEnabled = true, isSaving, onCancel, o
                 onCheckedChange={(checked) => set('is_active', checked)}
               />
             </div>
+          </div>
+
+          <div className="space-y-3 rounded-lg border p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <Label htmlFor="outlet-own-hours" className="flex items-center gap-2">
+                  <Clock className="h-4 w-4" /> Different hours for this branch
+                </Label>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {usesOwnHours
+                    ? 'This branch opens and closes on its own week below.'
+                    : 'Off: this branch follows the store\'s opening hours.'}{' '}
+                  {storeHoursHref ? (
+                    <Link href={storeHoursHref} className="underline underline-offset-2 hover:text-foreground">
+                      Store hours
+                    </Link>
+                  ) : null}
+                </p>
+              </div>
+              <Switch id="outlet-own-hours" checked={usesOwnHours} onCheckedChange={setUsesOwnHours} />
+            </div>
+            {usesOwnHours && <OperatingHoursEditor hours={ownHours} onChange={changeOwnHours} labelPrefix="Branch " />}
+            {!enforcesHours && (
+              <p className="text-xs text-muted-foreground">
+                Customers can still order outside opening hours until you turn on &ldquo;Close the storefront
+                outside these hours&rdquo; in Settings → Hours. Scheduled orders use these hours either way.
+              </p>
+            )}
           </div>
 
           {error && <p className="text-sm text-destructive">{error}</p>}

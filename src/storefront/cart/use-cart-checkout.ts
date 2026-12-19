@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { getCheckoutUpsellsAction } from '@/app/actions/menu-engineering'
 import { useStoreOpenStatus } from '@/hooks/use-store-open-status'
+import { useStoredBranchHours } from '@/hooks/use-stored-branch-hours'
 import { STORE_CLOSED_MESSAGE } from '@/lib/store-open-status'
 import type { CartItem, MenuItem, Tenant } from '@/types/database'
 
@@ -36,7 +37,9 @@ export function useCartCheckout({
   onCheckoutStart,
 }: CartCheckoutOptions) {
   const router = useRouter()
-  const openStatus = useStoreOpenStatus(tenant)
+  // The customer's chosen branch decides when the store has branches.
+  const branchHours = useStoredBranchHours({ tenant, tenantSlug })
+  const openStatus = useStoreOpenStatus(tenant, branchHours)
   const [isNavigating, setIsNavigating] = useState(false)
   const [prefetch, setPrefetch] = useState<{ key: string; items: MenuItem[] } | null>(null)
   const navigationRef = useRef(false)

@@ -5,12 +5,19 @@
  * The card makes three assertions a customer acts on — open or closed, when it
  * closes, and how to get there — and each is derived from a field a merchant
  * may have left blank. Every absence degrades to a card that still reads
- * correctly: unknown hours read as open (a merchant who filled nothing in has
- * not closed the branch), and an unlocatable branch simply loses its direction
+ * correctly: a branch without its own hours follows the store's, and unknown
+ * hours read as open (a merchant who filled nothing in has not closed the branch), and an unlocatable branch simply loses its direction
  * link rather than offering a dead one.
  */
 
 import { getStoreOpenStatus } from '@/lib/store-open-status'
+import { branchHoursSource } from '@/lib/outlets/branch-hours'
+
+/** The store columns a branch on "Same as store hours" follows. */
+export interface StoreWeek {
+  operating_hours?: unknown
+  timezone?: string | null
+}
 
 /** The subset of an outlet row a card renders. */
 export interface OutletCardSource {
@@ -79,11 +86,17 @@ export function outletDirectionsUrl(source: DirectionsSource): string | null {
  * doors are open. A merchant who publishes hours but does not enforce them
  * still wants the card to say "Closes 9:40 PM".
  */
-export function buildOutletCard(source: OutletCardSource, now: Date): OutletCard {
+export function buildOutletCard(
+  source: OutletCardSource,
+  now: Date,
+  /** The store's week, for a branch on "Same as store hours". Absent = none known. */
+  store?: StoreWeek | null
+): OutletCard {
+  const hours = branchHoursSource(store ?? null, source)
   const status = getStoreOpenStatus(
     {
-      operating_hours: source.operating_hours,
-      timezone: source.timezone,
+      operating_hours: hours.operating_hours,
+      timezone: hours.timezone,
       enforce_operating_hours: true,
     },
     now

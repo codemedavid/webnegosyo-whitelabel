@@ -133,12 +133,13 @@ export async function admitOrder(input: PlaceOrderInput): Promise<Admission> {
   })
   const validatedScheduledISO = schedule.scheduledISO
 
-  const closedRefusal = checkStoreOpen(tenantConfig, validatedScheduledISO)
-  if (closedRefusal) return deny(closedRefusal)
-
   const branch = await resolveBranch(supabaseAdmin, tenantConfig, tenantId, input.outletId)
   if (!branch.ok) return branch
   const resolvedOutlet = branch.value.outlet
+
+  // Opening hours are the resolved branch's (its own week, else the store's).
+  const closedRefusal = checkStoreOpen(tenantConfig, validatedScheduledISO, branch.value.hours)
+  if (closedRefusal) return deny(closedRefusal)
 
   // Convex and tenant-owned Supabase projects have no outlet column, so the
   // branch rides in customer_data for every backend. Returns the very same
