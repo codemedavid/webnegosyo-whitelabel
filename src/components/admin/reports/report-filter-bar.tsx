@@ -1,13 +1,12 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
-import { useRouter } from 'next/navigation'
 import { SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { DateRangePicker } from '@/components/admin/date-range-picker/date-range-picker'
-import { browserNavigateDeps, navigateWithRetry } from '@/components/admin/date-range-picker/navigate-with-retry'
+import { useNavigateWithRetry } from '@/components/admin/date-range-picker/use-navigate-with-retry'
 import { namePickedDays } from '@/lib/date-picker/picker-period'
 import { BranchSelect, CompareSwitch, LockedBranchChip, type FilterOption } from './filter-controls'
 
@@ -140,13 +139,12 @@ export function ReportFilterBar({
   hasCompare = true,
   className,
 }: ReportFilterBarProps) {
-  const router = useRouter()
   const [isSheetOpen, setIsSheetOpen] = useState(false)
 
   // Through the picker's check-and-retry, so a pick made right after the page
   // opens is never dropped (QA saw 5 of 6 quick picks lost on Sales).
-  const go = (next: ReportFilterValue) =>
-    void navigateWithRetry(buildHref(next), browserNavigateDeps((href) => router.push(href, { scroll: false })))
+  const navigate = useNavigateWithRetry()
+  const go = (next: ReportFilterValue) => navigate(buildHref(next))
   const hasBranchPicker = !isBranchLocked && Array.isArray(branches) && branches.length > 0
   const activeCount = (hasBranchPicker && value.branch ? 1 : 0) + (hasCompare && value.compare !== defaultCompare ? 1 : 0)
   const pickerPresets = presets

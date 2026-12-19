@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
@@ -13,7 +13,7 @@ import {
   weekdayMonthDay,
 } from '@/lib/date-picker/picker-period'
 import { calendarWeeks, monthTitle, pickDay, spanDays, type DaySelection } from './calendar-model'
-import { browserNavigateDeps, navigateWithRetry } from './navigate-with-retry'
+import { useNavigateWithRetry } from './use-navigate-with-retry'
 
 /**
  * The date picker from the Staff management design: a preset button, a
@@ -103,7 +103,7 @@ export function DateRangePicker({
   className,
   testId = 'date-range-picker',
 }: DateRangePickerProps) {
-  const router = useRouter()
+  const navigate = useNavigateWithRetry()
   const hrefFor = useHrefFor(defaultPreset, dropParams)
   const [isOpen, setIsOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -111,7 +111,7 @@ export function DateRangePicker({
   const go = (query: PickedQuery) => {
     setIsOpen(false)
     if (onPick) onPick(query)
-    else void navigateWithRetry(hrefFor(query), browserNavigateDeps((href) => router.push(href, { scroll: false })))
+    else navigate(hrefFor(query))
   }
 
   useEffect(() => {

@@ -71,7 +71,7 @@ describe('salesFigures', () => {
 describe('buildShiftRows + shiftSalesTotal', () => {
   it('names the service period and adds up only the figures that loaded', () => {
     const rows = buildShiftRows([shift('a'), shift('b', { servicePeriodId: null })], {
-      sales: new Map([['a', { ok: true as const, data: report() }]]),
+      figures: new Map([['a', salesFigures({ ok: true as const, data: report() })]]),
       periodNames: new Map([['p1', 'Day shift']]),
     })
 
@@ -80,7 +80,7 @@ describe('buildShiftRows + shiftSalesTotal', () => {
   })
 
   it('has no total (null) when nothing loaded', () => {
-    const rows = buildShiftRows([shift('a')], { sales: new Map(), periodNames: new Map() })
+    const rows = buildShiftRows([shift('a')], { figures: new Map(), periodNames: new Map() })
 
     expect(shiftSalesTotal(rows)).toEqual({ netCents: null, isComplete: false })
   })
@@ -92,12 +92,12 @@ describe('remit status and count attempts', () => {
   it('attaches each shift’s remittance and recount, and says "unknown" (null) when attempts could not be read', () => {
     const remittance = parseRemittance({ ...base, status: 'pending', remittedToName: 'Maria' })
     const known = buildShiftRows([shift('a'), shift('b')], {
-      sales: new Map(),
+      figures: new Map(),
       periodNames: new Map(),
       remittances: new Map([['a', remittance]]),
       countAttempts: new Map([['a', 2]]),
     })
-    const unknown = buildShiftRows([shift('a')], { sales: new Map(), periodNames: new Map(), countAttempts: null })
+    const unknown = buildShiftRows([shift('a')], { figures: new Map(), periodNames: new Map(), countAttempts: null })
 
     expect(known.map((row) => [row.remittance?.id ?? null, row.countAttempts])).toEqual([['r', 2], [null, 0]])
     expect(unknown[0].countAttempts).toBeNull()

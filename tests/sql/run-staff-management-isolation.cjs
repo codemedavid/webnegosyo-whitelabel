@@ -207,6 +207,47 @@ async function checkOverlappingDrawers(db) {
   eq(ids(night), [ID.b, NIGHT.bea, NIGHT.cy].sort(), 'drawers that run past midnight stay on the business day they opened')
 }
 
+// Cash > Shifts counts per cashier (20261219100000): one call for the rows,
+// one for the online and other orders, and together they hold every order once.
+async function checkShiftsPerCashier(db) {
+  const totals = async (uid, list) => (await rows(db, uid, 'select public.report_shift_drawer_totals($1::uuid[]) as r', [list]))[0].r.shifts
+  const outside = async (uid, tenant, outlet) =>
+    (await rows(db, uid, 'select public.report_sales_outside_drawers($1, $2, $3, $4) as r', [
+      tenant, '2026-12-16T04:00:00+08:00', '2026-12-17T04:00:00+08:00', outlet,
+    ]))[0].r
+  const byId = (list) => Object.fromEntries(list.map((row) => [row.shiftId, row]))
+  const paid = (row) => Object.fromEntries(row.payments.map((p) => [p.label, p.cents]))
+
+  const night = byId(await totals(U.ownerB, [NIGHT.bea, NIGHT.cy, NIGHT.bea, null]))
+  eq(Object.keys(night).sort(), [NIGHT.bea, NIGHT.cy].sort(), 'rows: each drawer once, repeats and blanks dropped')
+  eq([night[NIGHT.bea].status, night[NIGHT.bea].orders, night[NIGHT.bea].netCents], ['ok', 2, 29000], 'rows: Bea’s row is her own 2 sales, ₱290')
+  eq(paid(night[NIGHT.bea]), { Cash: 15000, GCash: 14000 }, 'rows: Bea’s cash and GCash are hers alone')
+  eq([night[NIGHT.cy].orders, night[NIGHT.cy].netCents], [2, 41900], 'rows: Cy’s row is his own 2 sales, ₱419')
+  const drawerReport = (await rows(db, U.ownerB, 'select public.report_shift_sales($1::uuid, $2::text) as r', [NIGHT.bea, 'cashier']))[0].r
+  eq([night[NIGHT.bea].orders, night[NIGHT.bea].netCents], [drawerReport.summary.orders, drawerReport.summary.netCents], 'rows match the drawer report')
+  // Added up in one pass, each drawer's money by method is exactly its own drawer report's.
+  const byKey = (list) => [...list].map((p) => ({ key: p.key, label: p.label, cents: p.cents, count: p.count })).sort((a, b) => a.key.localeCompare(b.key))
+  for (const shift of [NIGHT.bea, NIGHT.cy]) {
+    const own = (await rows(db, U.ownerB, 'select public.report_shift_sales($1::uuid, $2::text) as r', [shift, 'cashier']))[0].r
+    eq(byKey(night[shift].payments), byKey(own.payments), 'one pass gives each drawer the payments its drawer report prints')
+  }
+
+  const online = await outside(U.ownerB, T_B, null)
+  eq([online.source, online.orders, online.netCents], ['server', 1, 30000], 'outside drawers: only the online order, ₱300')
+  eq(paid(online), { GCash: 30000 }, 'outside drawers: paid by GCash')
+  const sumRows = night[NIGHT.bea].netCents + night[NIGHT.cy].netCents + online.netCents
+  eq(sumRows, 15000 + 22000 + 14000 + 30000 + 19900, 'drawers plus outside = every order of the night once, no double count')
+  eq((await outside(U.ownerB, T_B, B1)).orders, 1, 'outside drawers for one branch')
+
+  eq(await totals(U.ownerA, [NIGHT.bea, NIGHT.cy]), [], 'another store’s owner gets no rows for these drawers')
+  eq((await totals(U.cashierB, [NIGHT.bea, NIGHT.cy])).map((r) => r.shiftId), [NIGHT.bea], 'a cashier gets her own drawer only')
+  await refused(outside(U.ownerA, T_B, null), ['42501'], 'another store’s owner cannot read its outside orders')
+  await refused(outside(U.cashierB, T_B, null), ['42501'], 'a cashier without Reports cannot read the outside orders')
+  await refused(rows(db, 'anon', 'select public.report_shift_drawer_totals($1::uuid[])', [[NIGHT.bea]]), ['42501'], 'anon gets no rows')
+  const many = Array.from({ length: 101 }, (_, i) => `5c000000-0000-4000-8000-${String(i).padStart(12, '0')}`)
+  await refused(totals(U.ownerB, many), ['22023'], 'at most 100 drawers per call')
+}
+
 async function main() {
   const db = await buildCashDb({ through: CASHIER_CHAIN[CASHIER_CHAIN.length - 1], beforeCashier: (d) => d.exec(PEOPLE) })
   try {
@@ -217,7 +258,9 @@ async function main() {
     // The drawer reports ask for the cashier's own sales (p_scope 'cashier', 20261104140000).
     await db.exec(readMigration('20261104140000_shift_report_cashier_scope.sql'))
     await checkOverlappingDrawers(db)
-    console.log(`Staff management isolation: ${checks} checks passed (store A vs B drawers, cash moves and sales; business-day ranges; branch lock; drawers open at once).`)
+    await db.exec(readMigration('20261219100000_shift_drawer_totals.sql'))
+    await checkShiftsPerCashier(db)
+    console.log(`Staff management isolation: ${checks} checks passed (store A vs B drawers, cash moves and sales; business-day ranges; branch lock; drawers open at once; Shifts per cashier).`)
   } finally {
     await db.close()
   }

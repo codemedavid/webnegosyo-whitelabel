@@ -36,6 +36,11 @@
       "status": "retired",
       "gate": "NEVER apply (owner, 2026-11-16, docs/plans/2026-11-16-inventory-trim.md item 2). The manager PIN for block-store oversells stays on the register (/api/pos/stock-clearance judges and verifies, writes nothing); the database half (pos_stock_clearances + triggers on every orders/order_items insert) was dropped before it went live. Kept as history only.",
       "checkedOn": "2026-11-16"
+    },
+    "20261219100000_shift_drawer_totals.sql": {
+      "status": "pending",
+      "gate": "Arrives with PR #187 (Cash > Shifts per cashier). Applied to staging only. Apply to the platform database and probe report_shift_drawer_totals and report_sales_outside_drawers when PR #187 merges, on JAD's yes. Until then the Shifts page falls back to one drawer report per row for the first 40 drawers.",
+      "checkedOn": "2026-12-19"
     }
   },
   "expected": {

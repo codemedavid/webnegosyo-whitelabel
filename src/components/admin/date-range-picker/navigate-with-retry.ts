@@ -11,6 +11,9 @@
  */
 
 export const NAVIGATION_CHECK_MS = 2500
+/** How long a page that is still loading may take before a pick is asked again anyway. */
+export const NAVIGATION_LOADING_MAX_MS = 20000
+const LOADING_POLL_MS = 500
 
 export interface NavigateDeps {
   push: (href: string) => void
@@ -19,6 +22,12 @@ export interface NavigateDeps {
   /** Loads the page outright. */
   assign: (href: string) => void
   wait: (ms: number) => Promise<void>
+  /**
+   * True while the router is still loading the page it was sent to. A slow
+   * page is waited for, never asked for twice (Security, PR 187: a retry
+   * could repeat a slow load two or three times).
+   */
+  isLoading?: () => boolean
 }
 
 /**
@@ -40,6 +49,9 @@ export async function navigateWithRetry(href: string, deps: NavigateDeps, checkM
   if (sameAddress(before, href)) return 'pushed'
   for (const step of ['retry', 'reload'] as const) {
     await deps.wait(checkMs)
+    for (let waited = 0; deps.isLoading?.() && waited < NAVIGATION_LOADING_MAX_MS; waited += LOADING_POLL_MS) {
+      await deps.wait(LOADING_POLL_MS)
+    }
     const now = deps.current()
     if (sameAddress(now, href)) return step === 'retry' ? 'pushed' : 'retried'
     if (!sameAddress(now, before)) return 'left'
@@ -50,9 +62,10 @@ export async function navigateWithRetry(href: string, deps: NavigateDeps, checkM
 }
 
 /** The browser's own address and timers. */
-export function browserNavigateDeps(push: (href: string) => void): NavigateDeps {
+export function browserNavigateDeps(push: (href: string) => void, isLoading?: () => boolean): NavigateDeps {
   return {
     push,
+    isLoading,
     current: () => `${window.location.pathname}${window.location.search}`,
     assign: (href) => window.location.assign(href),
     wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

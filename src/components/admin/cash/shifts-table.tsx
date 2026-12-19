@@ -42,16 +42,22 @@ export interface ShiftsTableProps {
   showDay?: boolean
   /** shift id → its drawer report. */
   drawerHrefs: Readonly<Record<string, string>>
+  /** Orders no drawer holds (online, and POS orders rung with no drawer open); null = no line. */
+  outside?: ShiftSalesFigures | null
 }
 
-/** Every shift of the picked days. A row opens that cashier's drawer report. */
-export function ShiftsTable({ rows, outletNames, showBranch, showDay = false, drawerHrefs }: ShiftsTableProps) {
+/**
+ * Every shift of the picked days, each counting only its own cashier's sales.
+ * A row opens that cashier's drawer report. Orders no drawer holds show on
+ * their own line at the bottom, so nothing is counted twice or left out.
+ */
+export function ShiftsTable({ rows, outletNames, showBranch, showDay = false, drawerHrefs, outside = null }: ShiftsTableProps) {
   const router = useRouter()
   return (
     <>
       <div className="relative overflow-x-auto rounded-2xl bg-white ring-1 ring-border">
         <table className="w-full min-w-[920px] border-collapse text-left">
-          <caption className="sr-only">Shifts in these dates. Select a row to open its drawer report.</caption>
+          <caption className="sr-only">Shifts in these dates, each with its own cashier’s sales. Select a row to open its drawer report.</caption>
           <thead>
             <tr className="border-b border-wn-line text-[12px] font-bold uppercase tracking-[0.08em] text-wn-stone">
               <th scope="col" className="px-4 py-3">Cashier</th>
@@ -111,6 +117,22 @@ export function ShiftsTable({ rows, outletNames, showBranch, showDay = false, dr
               )
             })}
           </tbody>
+          {outside && (
+            <tfoot className="text-[14px] tabular-nums text-wn-ink">
+              <tr data-testid="cash-shifts-outside" className="border-t-2 border-wn-line bg-wn-sand/40">
+                <th scope="row" colSpan={showDay ? 3 : 2} className="px-4 py-3 text-left font-normal">
+                  <span className="block font-bold">Online and other orders</span>
+                  <span className="block text-[12.5px] text-wn-stone">
+                    Not rung in any drawer{outside.kind === 'ready' ? ` · ${outside.receipts} ${outside.receipts === 1 ? 'order' : 'orders'}` : ''}
+                  </span>
+                </th>
+                <td className="px-3 py-3 text-right font-semibold"><MoneyCell sales={outside} pick="netCents" /></td>
+                <td className="px-3 py-3 text-right"><MoneyCell sales={outside} pick="cashCents" /></td>
+                <td className="px-3 py-3 text-right"><MoneyCell sales={outside} pick="nonCashCents" /></td>
+                <td colSpan={4} />
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
     </>

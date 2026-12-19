@@ -1,11 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { asCashRpcClient, type CashResult } from '@/lib/cash/cash-rpc'
+import { asCashRpcClient } from '@/lib/cash/cash-rpc'
 import type { CashPageContext } from '@/lib/cash/cash-page'
 import { listShiftRemittances, REMITTANCE_STATUSES, type Remittance } from '@/lib/cash/remittances'
 import { listServicePeriods, type ServicePeriod } from '@/lib/cash/service-periods'
 import { readCountAttempts } from '@/lib/cash/shift-counts'
-import type { ShiftSalesReport } from '@/lib/cash/shift-sales'
-import { readSalesForShifts, SHIFT_SALES_LOOKUP_LIMIT } from '@/lib/cash/shift-sales-batch'
+import { FALLBACK_LOOKUP_LIMIT, readDrawerTotals, readSalesOutsideDrawers, type DrawerTotalsRead } from '@/lib/cash/shift-drawer-totals'
 import { readShiftsForRange, summarizeCashShifts, type CashShift } from '@/lib/cash/shifts-read'
 import { withPickerQuery, queryOf } from '@/lib/date-picker/picker-period'
 import { createClient } from '@/lib/supabase/server'
@@ -15,8 +14,9 @@ import { CashLoadFailed, CashNotice } from '@/components/admin/cash/cash-states'
 import { buildShiftRows, shiftSalesTotal } from '@/components/admin/cash/shifts-model'
 import { ShiftsTable } from '@/components/admin/cash/shifts-table'
 
-async function readSalesFor(db: SupabaseClient, shifts: readonly CashShift[]): Promise<Map<string, CashResult<ShiftSalesReport>>> {
-  return readSalesForShifts(asCashRpcClient(db), shifts.map((shift) => shift.id))
+/** Each drawer's own cashier's sales (JAD 2026-12-19: count per cashier), a hundred drawers per call. */
+function readSalesFor(db: SupabaseClient, shifts: readonly CashShift[]): Promise<DrawerTotalsRead> {
+  return readDrawerTotals(asCashRpcClient(db), shifts.map((shift) => shift.id))
 }
 
 async function readPeriodsOrEmpty(db: SupabaseClient, tenantId: string): Promise<ServicePeriod[]> {
@@ -83,14 +83,23 @@ export async function CashShiftsSection({ context, isPlatformBackend }: { contex
     )
   }
 
-  const [periods, sales, remittances, countAttempts] = await Promise.all([
+  const [periods, sales, outside, remittances, countAttempts] = await Promise.all([
     readPeriodsOrEmpty(db, context.tenantId),
     readSalesFor(db, shifts),
+    // Orders no drawer holds over the picked days, on their own line.
+    isPlatformBackend
+      ? readSalesOutsideDrawers(asCashRpcClient(db), {
+          tenantId: context.tenantId,
+          startIso: new Date(context.period.start).toISOString(),
+          endIso: new Date(context.period.end).toISOString(),
+          outletId: context.outletId,
+        })
+      : Promise.resolve(null),
     readShiftRemittances(db, context, shifts.map((shift) => shift.id)),
     readCountAttempts(db, shifts.map((shift) => shift.id)),
   ])
   const rows = buildShiftRows(shifts, {
-    sales,
+    figures: sales.figures,
     periodNames: new Map(periods.map((period) => [period.id, period.name])),
     remittances,
     countAttempts,
@@ -110,7 +119,12 @@ export async function CashShiftsSection({ context, isPlatformBackend }: { contex
         <KpiTile
           label="Net sales on these shifts"
           valueCents={total.netCents}
-          hint={total.isComplete ? plural(rows.length, 'shift', 'shifts') : `${loadedCount} of ${rows.length} shifts added up`}
+          hint={[
+            total.isComplete ? plural(rows.length, 'shift', 'shifts') : `${loadedCount} of ${rows.length} shifts added up`,
+            outside?.kind === 'ready' && outside.receipts > 0 ? `${formatMoney(outside.netCents)} more not in a drawer` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         />
         <KpiTile label="Shifts" value={String(summary.count)} hint={summary.openCount > 0 ? `${summary.openCount} still open` : 'All ended'} />
         <KpiTile
@@ -134,9 +148,9 @@ export async function CashShiftsSection({ context, isPlatformBackend }: { contex
           results below are complete.
         </CashNotice>
       )}
-      {shifts.length > SHIFT_SALES_LOOKUP_LIMIT && (
+      {sales.isFallback && shifts.length > FALLBACK_LOOKUP_LIMIT && (
         <CashNotice>
-          The first {SHIFT_SALES_LOOKUP_LIMIT} shifts are added up here. Open any other shift to see its sales.
+          The first {FALLBACK_LOOKUP_LIMIT} shifts are added up here. Open any other shift to see its sales.
         </CashNotice>
       )}
       <ShiftsTable
@@ -145,6 +159,7 @@ export async function CashShiftsSection({ context, isPlatformBackend }: { contex
         showBranch={context.branchOptions !== null && context.outletId === null}
         showDay={context.period.from !== context.period.to}
         drawerHrefs={Object.fromEntries(rows.map((row) => [row.shift.id, `${drawerBase}/${row.shift.id}${backQuery}`]))}
+        outside={outside}
       />
       {summary.netDifferenceCents !== null && summary.netDifferenceCents !== 0 && (
         <p className="text-[13px] text-wn-stone tabular-nums">
