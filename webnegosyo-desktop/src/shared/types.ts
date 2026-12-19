@@ -169,5 +169,9 @@ export interface PosTenantCache {
   role?: string | null
   isOwner?: boolean
   permissions?: string[] | null
+  /** Branch this account is confined to (null = whole store); refreshed on every online login/restore. */
+  outletId?: string | null
+  /** That branch's name (display only); absent on caches from older versions. */
+  outletName?: string | null
   updatedAt: number
 }

@@ -1,0 +1,120 @@
+name: Recordings
+
+# Screen recordings of finished work on whitelabel-staging, for the owner to
+# watch before a change ships. Videos are uploaded as the run's "recordings"
+# artifact (kept 14 days).
+#
+# Staging only, fake data only. The three STAGING_* secrets must point at
+# whitelabel-staging; the seed script and the spec both refuse any other
+# Supabase project (the live one by name). Without the secrets (or on a pull
+# request from a fork, which GitHub gives no secrets) the job says so and
+# passes without recording.
+#
+# Nothing here touches the live database, Convex or a real store.
+
+on:
+  pull_request:
+    paths:
+      - 'src/app/*/login/**'
+      - 'src/components/auth/**'
+      - 'src/lib/admin-login/**'
+      - 'e2e/recordings/**'
+      - 'playwright.recordings.config.ts'
+      - 'scripts/seed/admin-login-qa.ts'
+      - '.github/workflows/recordings.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # One run at a time: every run re-seeds the same fake staging accounts.
+  group: recordings-staging
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: Record on staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.STAGING_SUPABASE_ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SUPABASE_SERVICE_ROLE_KEY }}
+      # Every link the app builds stays on this runner.
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      # PLACEHOLDERS, as in tests.yml: the build only checks these are set.
+      NEXT_PUBLIC_IMAGEKIT_URL_ENDPOINT: https://ik.imagekit.io/ci-placeholder
+      NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY: ci-placeholder-imagekit-public-key
+      IMAGEKIT_PRIVATE_KEY: ci-placeholder-imagekit-private-key
+      NEXT_PUBLIC_SENTRY_DSN: https://ci-placeholder@sentry.invalid/0
+      NEXT_TELEMETRY_DISABLED: '1'
+
+    steps:
+      - name: Check staging secrets
+        id: staging
+        run: |
+          if [ -z "$NEXT_PUBLIC_SUPABASE_URL" ] || [ -z "$NEXT_PUBLIC_SUPABASE_ANON_KEY" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "::notice::No recording: add STAGING_SUPABASE_URL, STAGING_SUPABASE_ANON_KEY and STAGING_SUPABASE_SERVICE_ROLE_KEY to the repository's Actions secrets."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.staging.outputs.ready == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        if: steps.staging.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        if: steps.staging.outputs.ready == 'true'
+        run: npm ci
+
+      - name: One-run password for the QA accounts
+        if: steps.staging.outputs.ready == 'true'
+        run: |
+          pw="Qa-$(openssl rand -hex 16)"
+          echo "::add-mask::$pw"
+          echo "QA_LOGIN_PASSWORD=$pw" >> "$GITHUB_ENV"
+
+      - name: Seed fake QA stores and accounts on staging
+        if: steps.staging.outputs.ready == 'true'
+        run: npx ts-node -P scripts/tsconfig.json -r ./scripts/register-paths.js scripts/seed/admin-login-qa.ts
+
+      - name: next build
+        if: steps.staging.outputs.ready == 'true'
+        run: npm run build
+
+      - name: Install Chromium
+        if: steps.staging.outputs.ready == 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Record
+        if: steps.staging.outputs.ready == 'true'
+        run: npx playwright test -c playwright.recordings.config.ts
+
+      - name: Say what each video shows
+        if: always() && steps.staging.outputs.ready == 'true'
+        run: |
+          {
+            echo "## Recordings (staging, fake QA stores)"
+            echo "Download the **recordings** artifact below. One video per test:"
+            echo "1. Branded login page: QA Login Cafe and QA Login Bistro each show their own name and colours, with no Forgot password link in this release."
+            echo "2. Refused account: the cafe owner opens the bistro's admin and sees why it was refused; the cafe login then goes straight to its admin."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload recordings
+        if: always() && steps.staging.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: recordings
+          path: test-results/recordings/**/*.webm
+          retention-days: 14
+          if-no-files-found: warn
