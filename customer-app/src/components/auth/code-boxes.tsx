@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Pressable, TextInput, View } from 'react-native'
+import { Pressable, TextInput, View, type TextInputInstance } from 'react-native'
 import { AppText } from '@/components/ui/app-text'
 import { CODE_LENGTH, sanitizeCode } from '@/lib/auth/code-input'
 import { useTokens } from '@/theme/theme-context'
@@ -17,7 +17,7 @@ interface CodeBoxesProps {
  */
 export function CodeBoxes({ value, onChange, hasError, isDisabled }: CodeBoxesProps) {
   const { colors, space, radius, type } = useTokens()
-  const inputRef = useRef<TextInput>(null)
+  const inputRef = useRef<TextInputInstance>(null)
   const activeIndex = Math.min(value.length, CODE_LENGTH - 1)
   // Keep the keyboard up after a wrong code so they can type again straight away.
   useEffect(() => {

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AppText } from '@/components/ui/app-text'
 import { PressableScale } from '@/components/ui/pressable-scale'
 import { useTokens } from '@/theme/theme-context'
+import { pressTab } from '@/lib/navigation/tab-press'
 import { FloatingCartBar } from './floating-cart-bar'
 
 const TABS: Record<string, { label: string; Icon: LucideIcon }> = {
@@ -18,7 +19,7 @@ const TABS: Record<string, { label: string; Icon: LucideIcon }> = {
 const SCAN_BUTTON = 60
 
 /** Five tabs with a raised centre Scan — the member QR is always one tap away. */
-export function TabBar({ state, navigation }: BottomTabBarProps) {
+export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
   const { colors, space, elevation } = useTokens()
   const insets = useSafeAreaInsets()
   const activeRoute = state.routes[state.index]?.name
@@ -41,8 +42,7 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
           if (!tab) return null
           const isFocused = state.index === index
           const onPress = () => {
-            const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true })
-            if (!isFocused && !event.defaultPrevented) navigation.navigate(route.name)
+            pressTab({ emitter, navigateToTab, routeKey: route.key, isFocused })
           }
           if (route.name === 'scan')
             return (

@@ -45,6 +45,9 @@ function ThemedStack() {
           headerTintColor: colors.primary,
           headerTitleStyle: { fontFamily: type.headline.fontFamily, color: colors.text },
           headerStyle: { backgroundColor: colors.background },
+          // SDK 58: iOS 26+ headers default to see-through Liquid Glass. Keep the solid
+          // header the app was designed with, so content never scrolls under the title.
+          headerTransparent: false,
           headerShadowVisible: false,
           headerBackButtonDisplayMode: 'minimal',
           contentStyle: { backgroundColor: colors.background },
