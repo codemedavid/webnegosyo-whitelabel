@@ -21,6 +21,7 @@
 import { readCutoffScheduleForDisplay, type SessionClient } from '@/lib/business-day/read-schedule'
 import { tradingDayOf, tradingDayWindow } from '@/lib/business-day/trading-day'
 import { judgesUncounted, toJudgedShelf, type JudgedShelfRow, type JudgeOptions } from '@/lib/inventory/judged-shelf'
+import { choiceTarget, createPerChoiceJudge, type PerChoiceDishSource } from '@/lib/inventory/choice-producible'
 import { resolveProducibleUnits } from '@/lib/inventory/producible'
 import type { InventoryUnit } from '@/lib/inventory/unit-conversion'
 import type { Recipe, RecipeComponent } from '@/types/database'
@@ -64,6 +65,10 @@ interface IngredientRow extends JudgedShelfRow {
  * The counted base ingredients of a dish that cannot cover one serving, in
  * recipe order. Empty when the dish has no recipe or every counted ingredient
  * can cover it. Throws on a failed read: "nothing missing" must be the truth.
+ *
+ * A dish with no base recipe that is stocked through its required choices
+ * (Size 16 oz / 22 oz) is asked about its choices instead: see
+ * `findPerChoiceDishBlockers`.
  */
 export async function readDishStockBlockers(
   supabase: unknown,
@@ -71,30 +76,59 @@ export async function readDishStockBlockers(
   menuItemId: string,
 ): Promise<DishStockBlocker[]> {
   const client = supabase as ReadClient
-  const recipes = (
-    await read<Recipe>(
-      client
-        .from('recipes')
-        .select('id, target_type, menu_item_id, variation_option_id, addon_id, modifier_option_id')
-        .eq('tenant_id', tenantId)
-        .eq('menu_item_id', menuItemId)
-        .limit(MAX_RECIPES),
-      'recipes',
-    )
-  ).filter((recipe) => recipe.target_type === 'menu_item')
-  if (recipes.length === 0) return []
+  const allRecipes = await read<Recipe>(
+    client
+      .from('recipes')
+      .select('id, target_type, menu_item_id, variation_option_id, addon_id, modifier_option_id')
+      .eq('tenant_id', tenantId)
+      .eq('menu_item_id', menuItemId)
+      .limit(MAX_RECIPES),
+    'recipes',
+  )
+  const recipes = allRecipes.filter((recipe) => recipe.target_type === 'menu_item')
+  const choiceRecipes = allRecipes.filter((recipe) => recipe.target_type !== 'menu_item')
+  if (recipes.length === 0 && choiceRecipes.length === 0) return []
 
-  const components = await read<RecipeComponent>(
+  const readComponents = (ids: string[]) => read<RecipeComponent>(
     client
       .from('recipe_components')
       .select('id, recipe_id, inventory_item_id, quantity, unit_id')
       .eq('tenant_id', tenantId)
-      .in('recipe_id', recipes.map((recipe) => recipe.id))
+      .in('recipe_id', ids)
       .limit(MAX_LINES),
     'recipe_components',
   )
-  if (components.length === 0) return []
+  const components = recipes.length === 0 ? [] : await readComponents(recipes.map((recipe) => recipe.id))
+  // A base recipe that lists an ingredient decides alone, exactly as before.
+  if (components.length > 0) {
+    return findDishStockBlockers(menuItemId, recipes, components, ...(await readShelfInputs(client, tenantId, components)))
+  }
+  if (choiceRecipes.length === 0) return []
 
+  // No base ingredients: the dish may be stocked through its required choices.
+  const choiceComponents = await readComponents(choiceRecipes.map((recipe) => recipe.id))
+  if (choiceComponents.length === 0) return []
+  const [item] = await read<PerChoiceDishSource>(
+    client
+      .from('menu_items')
+      .select('id, modifier_groups, variation_types, variations, addons')
+      .eq('tenant_id', tenantId)
+      .eq('id', menuItemId)
+      .limit(1),
+    'menu_items',
+  )
+  if (!item) return []
+  return findPerChoiceDishBlockers(
+    item, allRecipes, choiceComponents, ...(await readShelfInputs(client, tenantId, choiceComponents)),
+  )
+}
+
+/** The ingredient rows, unit catalogue and judging rule a blocker question needs. */
+async function readShelfInputs(
+  client: ReadClient,
+  tenantId: string,
+  components: readonly RecipeComponent[],
+): Promise<[IngredientRow[], InventoryUnit[], JudgeOptions]> {
   const [ingredients, units, tenants] = await Promise.all([
     read<IngredientRow>(
       client
@@ -119,9 +153,7 @@ export async function readDishStockBlockers(
     ),
   ])
 
-  return findDishStockBlockers(menuItemId, recipes, components, ingredients, units, {
-    judgeUncounted: judgesUncounted(tenants[0]?.pos_stock_policy),
-  })
+  return [ingredients, units, { judgeUncounted: judgesUncounted(tenants[0]?.pos_stock_policy) }]
 }
 
 /** Pure: which judged base ingredients alone make the dish unmakeable. */
@@ -145,6 +177,45 @@ export function findDishStockBlockers(
     if (shelf.length === 0) return []
     const canMake = resolveProducibleUnits({ menuItemId }, recipes, components, shelf, units)
     if (canMake !== 0) return []
+    return [{
+      ingredientId,
+      name: row.name,
+      onHand: Number(row.current_qty),
+      unit: shelf[0].stockUnit.abbreviation,
+    }]
+  })
+}
+
+/**
+ * Pure: for a dish stocked through its required choices that cannot be made
+ * (every on-sale size is out), the ingredients that alone stop at least one of
+ * those sizes, in recipe order. Empty while any size can still be made — the
+ * dish is not blocked, only that size is, and it shows as sold out on its own.
+ */
+export function findPerChoiceDishBlockers(
+  item: PerChoiceDishSource,
+  recipes: readonly Recipe[],
+  components: readonly RecipeComponent[],
+  ingredients: readonly IngredientRow[],
+  units: readonly InventoryUnit[],
+  options: JudgeOptions = {},
+): DishStockBlocker[] {
+  const unitsById = new Map(units.map((unit) => [unit.id, unit]))
+  const judge = createPerChoiceJudge(recipes, components)
+  const verdict = judge.judge(item, toJudgedShelf(ingredients, unitsById, options), units)
+  if (!verdict || verdict.canBeMade) return []
+
+  const byId = new Map(ingredients.map((ingredient) => [ingredient.id, ingredient]))
+  const order = [...new Set(components.map((component) => component.inventory_item_id))]
+  return order.flatMap((ingredientId) => {
+    const row = byId.get(ingredientId)
+    if (!row) return []
+    const shelf = toJudgedShelf([row], unitsById, options)
+    if (shelf.length === 0) return []
+    // Judged alone: does this ingredient by itself stop one of the sizes that are out?
+    const stops = verdict.outChoices.some((choice) =>
+      resolveProducibleUnits(choiceTarget(item.id, choice.id), recipes, components, shelf, units) === 0)
+    if (!stops) return []
     return [{
       ingredientId,
       name: row.name,

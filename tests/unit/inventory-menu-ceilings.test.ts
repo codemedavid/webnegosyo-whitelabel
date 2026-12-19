@@ -211,3 +211,71 @@ describe('getMenuStockAvailability — per-option ceilings', () => {
     expect(options.size).toBe(0)
   })
 })
+
+describe('getMenuStockAvailability — a dish stocked per size (no base recipe)', () => {
+  const SIZE_GROUP = (minSelect = 1) => ({
+    id: 'g-size', name: 'Size', display_order: 0, min_select: minSelect, max_select: 1,
+    options: [{ id: 'o-16', name: '16 oz', price_modifier: 0, display_order: 0 }, { id: 'o-22', name: '22 oz', price_modifier: 0, display_order: 1 }],
+  })
+  const recipes = [
+    { id: 'r-16', target_type: 'modifier_option', menu_item_id: 'm-brown', modifier_option_id: 'o-16' },
+    { id: 'r-22', target_type: 'modifier_option', menu_item_id: 'm-brown', modifier_option_id: 'o-22' },
+  ]
+  const components = [
+    { recipe_id: 'r-16', inventory_item_id: 'ing-flour', quantity: 120, unit_id: 'unit-gram' },
+    { recipe_id: 'r-22', inventory_item_id: 'ing-flour', quantity: 165, unit_id: 'unit-gram' },
+  ]
+  const brown = (minSelect = 1) => [{ id: 'm-brown', name: 'Brown Coffee', modifier_groups: [SIZE_GROUP(minSelect)] }]
+
+  it('is sold out (0) when no size can be made, each size 0 too', async () => {
+    wire({ recipes, components, items: [{ ...FLOUR, current_qty: 100 }], menuItems: brown() })
+
+    const { dishes, options } = await getMenuStockAvailability('t1')
+
+    expect(dishes.get('m-brown')).toBe(0)
+    expect(Object.fromEntries(options.get('m-brown') ?? [])).toEqual({ 'o-16': 0, 'o-22': 0 })
+  })
+
+  it('has no dish number while a size can be made: each size keeps its own count', async () => {
+    wire({ recipes, components, items: [{ ...FLOUR, current_qty: 130 }], menuItems: brown() })
+
+    const { dishes, options } = await getMenuStockAvailability('t1')
+
+    expect(dishes.has('m-brown')).toBe(false)
+    expect(Object.fromEntries(options.get('m-brown') ?? [])).toEqual({ 'o-16': 1, 'o-22': 0 })
+  })
+
+  it('puts no cap on a dish whose size recipes sit in an optional group', async () => {
+    wire({ recipes, components, items: [{ ...FLOUR, current_qty: 0 }], menuItems: brown(0) })
+
+    const { dishes } = await getMenuStockAvailability('t1')
+
+    expect(dishes.has('m-brown')).toBe(false)
+  })
+
+  it('puts no cap on a snoozed ("sell anyway") dish', async () => {
+    wire({
+      recipes, components, items: [{ ...FLOUR, current_qty: 0 }],
+      menuItems: [{ ...brown()[0], auto_86_snoozed_until: '2999-01-01T00:00:00Z' }],
+    })
+
+    const { dishes } = await getMenuStockAvailability('t1')
+
+    expect(dishes.has('m-brown')).toBe(false)
+  })
+
+  it('sees a dish set up with legacy grouped variations the same way', async () => {
+    const legacy = [{
+      id: 'm-brown', name: 'Brown Coffee', modifier_groups: null,
+      variation_types: [{ id: 'vt-size', name: 'Size', is_required: true, display_order: 0, options: [
+        { id: 'o-16', name: '16 oz', price_modifier: 0, is_default: true, display_order: 0 },
+        { id: 'o-22', name: '22 oz', price_modifier: 0, is_default: false, display_order: 1 },
+      ] }],
+    }]
+    wire({ recipes, components, items: [{ ...FLOUR, current_qty: 0 }], menuItems: legacy })
+
+    const { dishes } = await getMenuStockAvailability('t1')
+
+    expect(dishes.get('m-brown')).toBe(0)
+  })
+})

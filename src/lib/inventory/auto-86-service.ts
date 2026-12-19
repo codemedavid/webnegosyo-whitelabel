@@ -18,6 +18,8 @@
 
 import { reportStockFailure } from '@/lib/inventory/stock-failure-report'
 import { decideAuto86, type Auto86Dish } from '@/lib/inventory/auto-86'
+import { createPerChoiceJudge } from '@/lib/inventory/choice-producible'
+import { recipeChoiceId } from '@/lib/inventory/recipe-coverage'
 import { toJudgedShelf, type JudgedShelfRow, type JudgeOptions } from '@/lib/inventory/judged-shelf'
 import { selectAllPages, type PageRequest, type PageResponse } from '@/lib/storefront/paged-select'
 import type { InventoryUnit } from '@/lib/inventory/unit-conversion'
@@ -100,6 +102,34 @@ async function readUnits(client: Client, tenantId: string): Promise<InventoryUni
   return result.data as unknown as InventoryUnit[]
 }
 
+const RECIPE_COLUMNS = 'id, target_type, menu_item_id, variation_option_id, addon_id, modifier_option_id'
+
+/**
+ * The dishes a moved ingredient reaches only through a choice recipe, with
+ * EVERY recipe of theirs and the option JSON that says which groups are
+ * required. Whether each is really stocked through its choices is decided by
+ * the caller, once the components are known.
+ */
+async function readPerChoiceDishes(
+  client: Client,
+  tenantId: string,
+  menuItemIds: readonly string[],
+): Promise<{ recipes: Recipe[]; dishes: Array<Auto86Dish & { id: string }> }> {
+  if (menuItemIds.length === 0) return { recipes: [], dishes: [] }
+  const [recipes, dishes] = await Promise.all([
+    readIn<Recipe>(client, 'recipes', RECIPE_COLUMNS, tenantId, 'menu_item_id', menuItemIds),
+    readIn<Auto86Dish>(
+      client,
+      'menu_items',
+      'id, is_available, auto_disabled_at, auto_86_snoozed_until, modifier_groups, variation_types, variations, addons',
+      tenantId,
+      'id',
+      menuItemIds,
+    ),
+  ])
+  return { recipes, dishes }
+}
+
 /** The ids an UPDATE … RETURNING really matched; a refused or failed write reports nothing. */
 async function applyUpdate(
   client: Client,
@@ -121,8 +151,14 @@ async function applyUpdate(
 }
 
 /**
- * 86 or restore every dish whose BASE recipe uses one of these ingredients,
- * judged on the shelf as it stands now. Throws on a failed read.
+ * 86 or restore every dish whose BASE recipe uses one of these ingredients —
+ * and every dish with no base recipe that is stocked through its required
+ * choices (`choice-producible.ts`) whose choice recipes use one — judged on
+ * the shelf as it stands now. Throws on a failed read.
+ *
+ * A dish WITH a base recipe is judged exactly when it always was (a base
+ * ingredient moved), never because an ingredient only one of its options
+ * uses moved.
  */
 export async function reconcileAuto86(
   supabase: unknown,
@@ -140,16 +176,23 @@ export async function reconcileAuto86(
   )
   if (touching.length === 0) return none
 
-  const recipes = (
-    await readIn<Recipe>(
-      client,
-      'recipes',
-      'id, target_type, menu_item_id, variation_option_id, addon_id, modifier_option_id',
-      tenantId,
-      'id',
-      touching.map((component) => component.recipe_id),
-    )
-  ).filter((recipe) => recipe.target_type === 'menu_item' && Boolean(recipe.menu_item_id))
+  const touched = await readIn<Recipe>(
+    client,
+    'recipes',
+    RECIPE_COLUMNS,
+    tenantId,
+    'id',
+    touching.map((component) => component.recipe_id),
+  )
+  const baseRecipes = touched.filter((recipe) => recipe.target_type === 'menu_item' && Boolean(recipe.menu_item_id))
+  const baseDishIds = new Set(baseRecipes.map((recipe) => recipe.menu_item_id as string))
+  const choiceDishIds = [...new Set(touched
+    .filter((recipe) => recipe.target_type !== 'menu_item' && recipe.menu_item_id && recipeChoiceId(recipe))
+    .map((recipe) => recipe.menu_item_id as string)
+    .filter((menuItemId) => !baseDishIds.has(menuItemId)))]
+
+  const perChoice = await readPerChoiceDishes(client, tenantId, choiceDishIds)
+  const recipes = [...baseRecipes, ...perChoice.recipes]
   if (recipes.length === 0) return none
 
   // EVERY component of those recipes, not just the rows naming a moved
@@ -159,7 +202,7 @@ export async function reconcileAuto86(
     client, 'recipe_components', 'id, recipe_id, inventory_item_id, quantity, unit_id', tenantId, 'recipe_id',
     recipes.map((recipe) => recipe.id),
   )
-  const [ingredients, units, dishes] = await Promise.all([
+  const [ingredients, units, baseDishes] = await Promise.all([
     readIn<JudgedShelfRow>(
       client, 'inventory_items', 'id, stock_unit_id, current_qty, is_active, counted_at', tenantId, 'id',
       components.map((component) => component.inventory_item_id),
@@ -167,9 +210,16 @@ export async function reconcileAuto86(
     readUnits(client, tenantId),
     readIn<Auto86Dish>(
       client, 'menu_items', 'id, is_available, auto_disabled_at, auto_86_snoozed_until', tenantId, 'id',
-      recipes.map((recipe) => recipe.menu_item_id as string),
+      [...baseDishIds],
     ),
   ])
+
+  // A dish reached through a choice is judged only if it really is stocked
+  // through its choices: a base recipe (even one no moved ingredient is in)
+  // or an optional group leaves it to the rules it always had.
+  const judge = createPerChoiceJudge(perChoice.recipes, components)
+  const dishes = [...baseDishes, ...perChoice.dishes.filter((dish) => judge.groupsOf(dish) !== null)]
+  if (dishes.length === 0) return none
 
   const shelf = toJudgedShelf(ingredients, new Map(units.map((unit) => [unit.id, unit])), options)
   const decision = decideAuto86(dishes, recipes, components, shelf, units, now.getTime())

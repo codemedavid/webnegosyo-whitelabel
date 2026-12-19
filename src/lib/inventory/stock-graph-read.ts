@@ -15,6 +15,7 @@
  * so callers cannot accidentally treat a failure as an empty kitchen.
  */
 
+import type { PerChoiceDishSource } from '@/lib/inventory/choice-producible'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { selectAllPages, type PageRequest, type PageResponse } from '@/lib/storefront/paged-select'
 
@@ -46,7 +47,7 @@ interface BranchStockRow {
   counted_at: string | null
 }
 
-interface MenuItemRow {
+interface MenuItemRow extends Omit<PerChoiceDishSource, 'modifier_groups'> {
   id: string
   name: string
   modifier_groups?: ModifierGroup[] | null
@@ -68,6 +69,13 @@ export interface TenantStockGraph {
    * (`expandLinkedStockItems`). Absent reads as "no options known".
    */
   catalog?: StockOptionCatalogItem[]
+  /**
+   * Each dish's groups in every format (unified, grouped and flat legacy,
+   * add-ons), so a dish stocked through its required choices is recognised
+   * the way the coverage screen recognises it (`choice-producible.ts`).
+   * Absent reads as "no groups known": such a dish then has no dish cap.
+   */
+  dishOptions?: PerChoiceDishSource[]
 }
 
 /**
@@ -187,7 +195,7 @@ export async function readTenantStockGraph(
         paged('inventory_items', 'id, name, stock_unit_id, current_qty, is_active, counted_at'),
         paged('inventory_units', 'id, name, abbreviation, dimension, to_base_factor'),
         paged('inventory_stock', 'id, inventory_item_id, outlet_id, current_qty, counted_at'),
-        paged('menu_items', 'id, name, modifier_groups, auto_86_snoozed_until'),
+        paged('menu_items', 'id, name, modifier_groups, variation_types, variations, addons, auto_86_snoozed_until'),
       ])
 
     // A PostgREST error arrives as `error`, not as a throw. Without this the
@@ -222,6 +230,13 @@ export async function readTenantStockGraph(
       units,
       namesByMenuItemId: new Map(menuItems.map((item) => [item.id, item.name])),
       catalog: menuItems.map((item) => ({ id: item.id, modifier_groups: item.modifier_groups ?? null })),
+      dishOptions: menuItems.map((item) => ({
+        id: item.id,
+        modifier_groups: item.modifier_groups ?? undefined,
+        variation_types: item.variation_types,
+        variations: item.variations,
+        addons: item.addons,
+      })),
     }
   } catch (error) {
     console.error('[inventory] Stock graph read failed', tenantId, error)
