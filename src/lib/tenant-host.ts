@@ -37,6 +37,13 @@ function platformRoots(rootDomain: string | null): string[] {
   return roots
 }
 
+/** Exact admin destinations only. Unlike storefront routing, never accept extra subdomains. */
+export function isStorePlatformHost(host: string, slug: string, rootDomain: string | null): boolean {
+  return platformRoots(rootDomain).some((root) =>
+    host === root || host === `www.${root}` || (!RESERVED_SUBDOMAINS.has(slug) && host === `${slug}.${root}`)
+  )
+}
+
 /**
  * Canonical form of a domain: no protocol, no `www.`, no trailing slash,
  * lowercase. Both the stored `tenants.domain` and the request host go

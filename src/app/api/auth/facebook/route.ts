@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { canManageFacebook } from '@/lib/facebook/management-access'
 import { buildFacebookDialogUrl } from '@/lib/facebook/oauth-dialog'
-import crypto from 'crypto'
+import {
+  canReturnToStore, facebookCookie, facebookRedirectUri, requestOrigin, signFacebookState, STATE_SECONDS,
+} from '@/lib/facebook/oauth-state'
 
 /**
  * GET /api/auth/facebook
@@ -21,11 +23,6 @@ export async function GET(request: NextRequest) {
       { status: 500 }
     )
   }
-
-  // Build redirect URI dynamically from request URL
-  const protocol = request.headers.get('x-forwarded-proto') || 'https'
-  const host = request.headers.get('host') || request.nextUrl.host
-  const redirectUri = process.env.FACEBOOK_REDIRECT_URI || `${protocol}://${host}/api/auth/facebook/callback`
 
   // Get tenant_id from query params (should be passed from admin UI)
   const searchParams = request.nextUrl.searchParams
@@ -49,14 +46,12 @@ export async function GET(request: NextRequest) {
   }
 
   // Check if user is admin of this tenant
-  const { data: appUserData } = await supabase
+  const { data: appUser } = await supabase
     .from('app_users')
     .select('role, tenant_id, is_owner, permissions')
     .eq('user_id', user.id)
     .maybeSingle()
 
-  type AppUser = { role: string; tenant_id: string | null; is_owner?: boolean; permissions?: string[] | null }
-  const appUser = appUserData as AppUser | null
   if (!canManageFacebook(appUser, tenantId)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
@@ -73,35 +68,27 @@ export async function GET(request: NextRequest) {
     )
   }
 
-  // Generate cryptographically random nonce
-  const nonce = crypto.randomBytes(16).toString('hex')
-  const timestamp = Date.now()
+  const { data: tenant } = await supabase
+    .from('tenants')
+    .select('slug, domain')
+    .eq('id', tenantId)
+    .single()
 
-  // Create state payload with tenant_id, nonce, and timestamp
-  const statePayload = {
-    tenant_id: tenantId,
-    nonce,
-    timestamp,
+  const origin = requestOrigin(request)
+  if (!tenant || !canReturnToStore(origin, tenant)) {
+    return NextResponse.json({ error: 'Invalid store domain' }, { status: 403 })
   }
 
-  // Encode payload to base64
-  const payloadBase64 = Buffer.from(JSON.stringify(statePayload)).toString('base64url')
-
-  // Compute HMAC-SHA256 signature over the payload
-  const signature = crypto
-    .createHmac('sha256', stateSecret)
-    .update(payloadBase64)
-    .digest('base64url')
-
-  // Combine payload and signature: payload.signature
-  const state = `${payloadBase64}.${signature}`
-
+  const { state, nonce } = signFacebookState({ tenantId, slug: tenant.slug, userId: user.id, origin }, stateSecret)
   const authUrl = buildFacebookDialogUrl({
     appId,
-    redirectUri,
+    redirectUri: facebookRedirectUri(),
     state,
     configId: process.env.FACEBOOK_LOGIN_CONFIG_ID,
   })
 
-  return NextResponse.redirect(authUrl)
+  const response = NextResponse.redirect(authUrl)
+  response.headers.set('Cache-Control', 'no-store')
+  response.cookies.set({ ...facebookCookie(origin), value: nonce, maxAge: STATE_SECONDS })
+  return response
 }

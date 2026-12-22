@@ -38,6 +38,15 @@ export function FacebookConnectionCard({ tenant }: FacebookConnectionCardProps) 
   // Check if we're in connection flow
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
+    const error = params.get('facebook_error')
+    if (error) {
+      window.history.replaceState({}, '', window.location.pathname)
+      if (error === 'cancelled') toast.info('Facebook login cancelled.')
+      else if (error === 'session') toast.error('Sign in with the account that started Facebook login and try again.')
+      else if (error === 'forbidden') toast.error('You need Settings access to connect a Facebook Page.')
+      else toast.error('Facebook login failed. Please try again.')
+      return
+    }
     if (params.get('facebook_connect') === 'true') {
       const temp = params.get('temp_id')
       if (temp) {

@@ -2,180 +2,93 @@ import { NextRequest, NextResponse } from 'next/server'
 import { exchangeCodeForToken, getLongLivedToken } from '@/lib/facebook-api'
 import { createClient } from '@/lib/supabase/server'
 import { canManageFacebook } from '@/lib/facebook/management-access'
-import crypto from 'crypto'
+import {
+  CALLBACK_PATH, facebookCookie, facebookRedirectUri, requestOrigin, verifyFacebookState,
+} from '@/lib/facebook/oauth-state'
 
-/**
- * GET /api/auth/facebook/callback
- * Handles Facebook OAuth callback
- * Exchanges code for token, fetches user's pages, stores in session
- * Redirects to page selection UI
- */
+function redirect(url: URL) {
+  return NextResponse.redirect(url, {
+    headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' },
+  })
+}
+
+function invalidSession() {
+  return new NextResponse('Invalid or expired Facebook login. Return to Messenger settings and try again.', {
+    status: 400, headers: { 'Cache-Control': 'no-store' },
+  })
+}
+
 export async function GET(request: NextRequest) {
-  const searchParams = request.nextUrl.searchParams
-  const code = searchParams.get('code')
-  const state = searchParams.get('state')
-  const error = searchParams.get('error')
+  const params = request.nextUrl.searchParams
+  const state = params.get('state')
+  const secret = process.env.FACEBOOK_STATE_SECRET
+  if (!state || !secret) return invalidSession()
+  const context = verifyFacebookState(state, secret)
+  if (!context) return invalidSession()
 
-  // Handle OAuth errors
-  if (error) {
-    const errorDescription = searchParams.get('error_description') || error
-    return NextResponse.redirect(
-      new URL(`/error?message=${encodeURIComponent(errorDescription)}`, request.url)
-    )
+  const { tenantId, slug, origin, userId, nonce } = context
+  const currentOrigin = requestOrigin(request)
+  const redirectUri = facebookRedirectUri()
+  const code = params.get('code')
+  const error = params.get('error')
+
+  // The registered callback has no access to a store host's session. Forward
+  // only the OAuth result to the signed host before touching Supabase there.
+  if (currentOrigin !== origin) {
+    const registered = new URL(redirectUri)
+    const canonical = new URL(registered)
+    if (canonical.hostname === 'webnegosyo.com') canonical.hostname = 'www.webnegosyo.com'
+    if (currentOrigin !== registered.origin && currentOrigin !== canonical.origin) return invalidSession()
+    const target = new URL(CALLBACK_PATH, origin)
+    target.searchParams.set('state', state)
+    if (error) target.searchParams.set('error', error === 'access_denied' ? error : 'failed')
+    else if (code) target.searchParams.set('code', code)
+    return redirect(target)
   }
 
-  if (!code || !state) {
-    return NextResponse.redirect(
-      new URL('/error?message=Missing code or state parameter', request.url)
-    )
+  const cookie = facebookCookie(origin)
+  if (request.cookies.get(cookie.name)?.value !== nonce) return invalidSession()
+
+  function settings(params: Record<string, string>) {
+    const url = new URL(`/${encodeURIComponent(slug)}/admin/settings/messenger`, origin)
+    url.search = new URLSearchParams(params).toString()
+    const response = redirect(url)
+    response.cookies.set({ ...cookie, value: '', maxAge: 0 })
+    return response
   }
+
+  if (error || !code) return settings({ facebook_error: error === 'access_denied' ? 'cancelled' : 'failed' })
 
   try {
-    // Verify state secret is configured
-    const stateSecret = process.env.FACEBOOK_STATE_SECRET
-    if (!stateSecret) {
-      return NextResponse.redirect(
-        new URL('/error?message=Server configuration error', request.url)
-      )
-    }
-
-    // Parse state: payload.signature format
-    const stateParts = state.split('.')
-    if (stateParts.length !== 2) {
-      return NextResponse.redirect(
-        new URL('/error?message=Invalid state format', request.url)
-      )
-    }
-
-    const [payloadBase64, receivedSignature] = stateParts
-
-    // Verify HMAC-SHA256 signature
-    const expectedSignature = crypto
-      .createHmac('sha256', stateSecret)
-      .update(payloadBase64)
-      .digest('base64url')
-
-    // Use timing-safe comparison to prevent timing attacks
-    if (
-      receivedSignature.length !== expectedSignature.length ||
-      !crypto.timingSafeEqual(
-        Buffer.from(receivedSignature),
-        Buffer.from(expectedSignature)
-      )
-    ) {
-      console.error('[Facebook OAuth] Invalid state signature')
-      return NextResponse.redirect(
-        new URL('/error?message=Invalid state signature', request.url)
-      )
-    }
-
-    // Decode and parse payload
-    const stateData = JSON.parse(Buffer.from(payloadBase64, 'base64url').toString())
-    const { tenant_id: tenantId, timestamp, nonce } = stateData
-
-    if (!tenantId || !timestamp || !nonce) {
-      return NextResponse.redirect(
-        new URL('/error?message=Invalid state payload', request.url)
-      )
-    }
-
-    // Verify timestamp is within allowed window (10 minutes)
-    const STATE_MAX_AGE_MS = 10 * 60 * 1000 // 10 minutes
-    const now = Date.now()
-    if (now - timestamp > STATE_MAX_AGE_MS) {
-      console.error('[Facebook OAuth] State token expired', {
-        timestamp,
-        now,
-        age: now - timestamp,
-      })
-      return NextResponse.redirect(
-        new URL('/error?message=OAuth session expired, please try again', request.url)
-      )
-    }
-
-    // Verify user is admin of this tenant
     const supabase = await createClient()
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user || user.id !== userId) return settings({ facebook_error: 'session' })
 
-    if (!user) {
-      return NextResponse.redirect(
-        new URL('/error?message=Unauthorized', request.url)
-      )
-    }
-
-    // Check if user is admin of this tenant
     const { data: appUser } = await supabase
       .from('app_users')
       .select('role, tenant_id, is_owner, permissions')
       .eq('user_id', user.id)
       .maybeSingle()
+    if (!canManageFacebook(appUser, tenantId)) return settings({ facebook_error: 'forbidden' })
 
-    const userData = appUser as { role: string; tenant_id: string | null; is_owner?: boolean; permissions?: string[] | null } | null
-    if (!canManageFacebook(userData, tenantId)) {
-      return NextResponse.redirect(
-        new URL('/error?message=Forbidden', request.url)
-      )
-    }
-
-    // Exchange code for short-lived token
-    // Build redirect URI dynamically from request URL (must match what was used in OAuth initiation)
-    const protocol = request.headers.get('x-forwarded-proto') || 'https'
-    const host = request.headers.get('host') || request.nextUrl.host
-    const redirectUri = process.env.FACEBOOK_REDIRECT_URI || `${protocol}://${host}/api/auth/facebook/callback`
-
-    const shortLivedToken = await exchangeCodeForToken(code, redirectUri)
-
-    // Build base URL for redirects (use same protocol/host logic)
-    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || `${protocol}://${host}`
-
-    // Exchange for long-lived token (60 days)
-    const longLivedTokenData = await getLongLivedToken(shortLivedToken)
-
-    // Get tenant slug for redirect
-    const { data: tenant } = await supabase
-      .from('tenants')
-      .select('slug')
-      .eq('id', tenantId)
-      .single()
-
-    if (!tenant) {
-      throw new Error('Tenant not found')
-    }
-
-    const tenantData = tenant as { slug: string }
-
-    // Store token and pages temporarily in database with expiration
-    // Create a temporary record that will be used by the page selection UI
-    const { data: tempRecord } = await supabase
+    const shortToken = await exchangeCodeForToken(code, redirectUri)
+    const longToken = await getLongLivedToken(shortToken)
+    const { data: tempRecord, error: insertError } = await supabase
       .from('facebook_pages')
       .insert({
         tenant_id: tenantId,
-        page_id: `temp_${Date.now()}`, // Temporary ID
+        page_id: `temp_${Date.now()}`,
         page_name: 'TEMP_SELECTION',
         page_access_token: 'TEMP',
-        user_access_token: longLivedTokenData.access_token,
+        user_access_token: longToken.access_token,
         is_active: false,
-      } as unknown as never)
-      .select()
+      })
+      .select('id')
       .single()
 
-    const tempRecordData = tempRecord as { id: string } | null
-
-    // Redirect to settings page with selection mode
-    // The UI will fetch pages using the stored token
-    // Use baseUrl to ensure we redirect to the correct domain (not localhost)
-    const redirectUrl = new URL(`/${tenantData.slug}/admin/settings/messenger`, baseUrl)
-    redirectUrl.searchParams.set('facebook_connect', 'true')
-    redirectUrl.searchParams.set('temp_id', tempRecordData?.id || '')
-
-    return NextResponse.redirect(redirectUrl)
-  } catch (error) {
-    console.error('[Facebook OAuth] Error:', error)
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-    return NextResponse.redirect(
-      new URL(`/error?message=${encodeURIComponent(errorMessage)}`, request.url)
-    )
+    if (insertError || !tempRecord?.id) return settings({ facebook_error: 'failed' })
+    return settings({ facebook_connect: 'true', temp_id: tempRecord.id })
+  } catch {
+    return settings({ facebook_error: 'failed' })
   }
 }
