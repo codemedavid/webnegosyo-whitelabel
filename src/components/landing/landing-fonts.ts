@@ -16,7 +16,7 @@ export const displayFont = Baloo_2({
 export const serifFont = Fraunces({
   subsets: ['latin'],
   style: ['normal', 'italic'],
-  weight: ['400', '500', '600'],
+  weight: 'variable',
   display: 'swap',
   variable: '--font-landing-serif',
 })
