@@ -5,7 +5,7 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn() }),
 }))
 
-jest.mock('@/components/smartmenu-home/request-setup', () => ({ requestSetup: jest.fn() }))
+jest.mock('@/app/actions/smartmenu-setup', () => ({ requestSetup: jest.fn() }))
 
 jest.mock('@/lib/tenant', () => ({
   getTenantSlugFromHeaders: jest.fn(),

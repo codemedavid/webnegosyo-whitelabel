@@ -7,7 +7,7 @@ import { MerchantWall } from '@/components/smartmenu-home/merchant-wall'
 import { Plans } from '@/components/smartmenu-home/plans'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkActionRateLimit } from '@/lib/action-rate-limit'
-import { requestSetup } from '@/components/smartmenu-home/request-setup'
+import { requestSetup } from '@/app/actions/smartmenu-setup'
 
 jest.mock('@/lib/supabase/admin', () => ({ createAdminClient: jest.fn() }))
 jest.mock('@/lib/action-rate-limit', () => ({ checkActionRateLimit: jest.fn() }))

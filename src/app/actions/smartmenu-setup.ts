@@ -3,7 +3,7 @@
 import { checkActionRateLimit } from '@/lib/action-rate-limit'
 import { joinFormSchema } from '@/lib/onboarding/invites/schema'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { offers, totalLabel } from './offers'
+import { offers, totalLabel } from '@/components/smartmenu-home/offers'
 
 export async function requestSetup(offerId: string, form: FormData) {
   const offer = offers.find((option) => option.id === offerId)

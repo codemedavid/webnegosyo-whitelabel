@@ -15,7 +15,7 @@ import { JOIN_QUESTIONS } from '@/components/onboarding/join-steps'
 import { track } from './controls'
 import { support } from './sample'
 import { offers, type Offer, totalLabel } from './offers'
-import { requestSetup } from './request-setup'
+import { requestSetup } from '@/app/actions/smartmenu-setup'
 
 function Setup({ offer }: { offer: Offer }) {
   const lock = useRef(false)
