@@ -7,7 +7,7 @@ Every API route and server action that is declared through `defineRoute` / `defi
 which inputs it validates. Entry points that still check access by hand are listed in
 `tests/unit/guardrails/entry-point-exceptions.json`; that list can only shrink.
 
-## Declared entry points (56)
+## Declared entry points (57)
 
 | Entry | Who may call | Store | Branch | Rate limit | Validates |
 |---|---|---|---|---|---|
@@ -31,6 +31,7 @@ which inputs it validates. Entry points that still check access by hand are list
 | saveMessengerOrderUpdatesAction (src/app/actions/messenger-automations.ts) | staff: `settings` (edit, session) | named, checked | store-wide | not stated | args |
 | saveMessengerMessagesAction (src/app/actions/messenger-automations.ts) | staff: `settings` (edit, session) | named, checked | store-wide | not stated | args |
 | saveReceiptLayoutAction (src/app/actions/receipt.ts) | staff: `store_setup` (edit, session) | named, checked | any | not stated | args |
+| requestSetup (src/app/actions/smartmenu-setup.ts) | anyone | — | — | 5 per 1h per ip (`smartmenu-setup-request`) | args |
 | POST /api/app-builds/eas-webhook | signature: expo-signature (HMAC-SHA1, EAS_WEBHOOK_SECRET) | — | — | 300 per 1m per ip (`app-build-eas-webhook`) | body |
 | GET /api/app-builds/manifest | device: app build CI secret + build token | — | — | 30 per 1m per ip (`app-build-manifest`) | — |
 | POST /api/app-builds/report | device: app build CI secret + build token | — | — | 30 per 1m per ip (`app-build-report`) | body |

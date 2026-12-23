@@ -1,26 +1,25 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
-import { FunnelPage } from '@/components/funnel/funnel-page'
-import { FUNNEL_METADATA } from '@/components/funnel/funnel-metadata'
+import { SmartMenuHome } from '@/components/smartmenu-home/home'
 import { getTenantSlugFromHeaders } from '@/lib/tenant'
 
-// Disable static generation for this page to allow dynamic tenant detection
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
-/**
- * The platform homepage serves the sales funnel for now (owner, 2026-11-04).
- * The previous landing page is still `@/components/landing/landing-page`;
- * render `<LandingPage />` here again to switch back.
- */
-export const metadata: Metadata = FUNNEL_METADATA
+const title = 'SmartMenu | AI Manager, online ordering and POS for Filipino food businesses'
+const description =
+  'Bring Messenger, QR, kiosk and counter orders together. Ask your SmartMenu AI Manager about sales and stock from anywhere. See the demo and compare plans.'
+
+export const metadata: Metadata = {
+  title,
+  description,
+  openGraph: { title, description, type: 'website' },
+  robots: { index: true, follow: true },
+}
 
 export default async function HomePage() {
-  // A tenant subdomain never shows the platform homepage (middleware rewrites it; this is the fallback)
   const tenantSlug = await getTenantSlugFromHeaders()
-  if (tenantSlug) {
-    redirect(`/${tenantSlug}/menu`)
-  }
+  if (tenantSlug) redirect(`/${tenantSlug}/menu`)
 
-  return <FunnelPage />
+  return <SmartMenuHome />
 }
