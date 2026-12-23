@@ -38,3 +38,18 @@ export async function issueOnboardingLink(leadId: string): Promise<string> {
   }
   return token
 }
+
+/** Record an unpaid homepage enquiry for follow-up without issuing a wizard token. */
+export async function saveSmartMenuSetupRequest(request: {
+  business_name: string
+  contact_name: string
+  email: string
+  phone: string
+  message: string
+}): Promise<boolean> {
+  const { error } = await createAdminClient({ timeoutMs: 8000 })
+    .from('app_signup_requests')
+    .insert({ ...request, source: 'smartmenu_home', status: 'new' })
+  if (error) console.error('[smartmenu] setup request failed', error.code)
+  return !error
+}
