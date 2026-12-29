@@ -7,7 +7,7 @@ Every API route and server action that is declared through `defineRoute` / `defi
 which inputs it validates. Entry points that still check access by hand are listed in
 `tests/unit/guardrails/entry-point-exceptions.json`; that list can only shrink.
 
-## Declared entry points (57)
+## Declared entry points (58)
 
 | Entry | Who may call | Store | Branch | Rate limit | Validates |
 |---|---|---|---|---|---|
@@ -54,6 +54,7 @@ which inputs it validates. Entry points that still check access by hand are list
 | GET /api/app/v1/places | anyone | — | — | 60 per 1m per ip (`app:places`) | — |
 | GET /api/app/v1/resolve | anyone | — | — | 60 per 1m per ip (`app:resolve`) | — |
 | POST /api/app/v1/vouchers/preview | anyone | — | — | 30 per 1m per ip (`app:voucher-preview`) | — |
+| GET /api/assistant/brief | staff: `assistant` (view, session or app token) | named, checked | store-wide | 30 per 1m per user (`assistant-brief`) | query |
 | POST /api/customers/sync-order-lifecycle | staff: `ORDER_READ_KEYS` (edit, app token) | named, checked | own | not stated | body |
 | POST /api/exports/formats | staff: `reports` (edit, session or app token) | named, checked | store-wide | 20 per 1m per user (`exports-formats`) | body |
 | POST /api/exports | staff: `reports` (view, session or app token) | named, checked | any | 30 per 1m per user (`exports-preview`) | body |

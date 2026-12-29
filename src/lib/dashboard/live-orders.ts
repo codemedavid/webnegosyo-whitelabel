@@ -13,11 +13,13 @@ import { verifyTenantPermission } from '@/lib/admin-service'
 import { getOrderStats } from '@/lib/orders-service'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getTenantSecrets } from '@/lib/tenant-secrets'
-import { resolveOrderBackend } from '@/lib/order-backend'
+import { resolveOrderBackend, type OrderBackendTenantFields } from '@/lib/order-backend'
 import type { OrderStats } from '@/lib/order-stats'
 import type { Tenant } from '@/types/database'
 
-async function readConvexStats(tenant: Tenant): Promise<OrderStats | null> {
+type OrderStore = Pick<Tenant, 'id'> & OrderBackendTenantFields
+
+async function readConvexStats(tenant: OrderStore): Promise<OrderStats | null> {
   // Independent reads, issued together; a refused permission still throws
   // before anything is returned.
   const [, secrets] = await Promise.all([
@@ -30,7 +32,7 @@ async function readConvexStats(tenant: Tenant): Promise<OrderStats | null> {
   return createConvexServerClient(url, key).query<OrderStats>('orders:getDashboardStatsInternal', {})
 }
 
-export async function readLiveOrderStats(tenant: Tenant): Promise<OrderStats | null> {
+export async function readLiveOrderStats(tenant: OrderStore): Promise<OrderStats | null> {
   try {
     const backend = resolveOrderBackend(tenant)
     if (backend === 'convex') return await readConvexStats(tenant)
