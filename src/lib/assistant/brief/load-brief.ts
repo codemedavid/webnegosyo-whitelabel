@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { createAdminClient } from '@/lib/supabase/admin'
+import { ORDER_BACKEND_TENANT_COLUMNS, type OrderBackendTenantFields } from '@/lib/order-backend'
 import { createClient } from '@/lib/supabase/server'
 import { canManageStaff, hasPermission } from '@/lib/staff-permissions'
 import { readLiveOrderStats } from '@/lib/dashboard/live-orders'
@@ -16,7 +16,6 @@ import { readBillBoard } from '@/lib/expenses/bills/bills-read'
 import { billsDue } from '@/lib/expenses/bill-schedule'
 import { todayInManila } from '@/lib/expenses/manila-date'
 import type { AssistantCaller, AssistantTenantFlags } from '@/lib/assistant/tools/registry'
-import type { Tenant } from '@/types/database'
 import { synthesizeOperationalBrief, type BillDueItem, type BriefPermissions } from './signals'
 import type { BriefWindowParam, OperationalBrief } from './types'
 
@@ -61,7 +60,7 @@ export async function loadOperationalBrief(params: {
   const startedAt = Date.now()
   const now = new Date()
   const todayManila = todayInManila(now)
-  const admin = createAdminClient()
+  const session = await createClient()
 
   const permissions: BriefPermissions = {
     orders: hasPermission(params.caller, 'orders'),
@@ -84,9 +83,10 @@ export async function loadOperationalBrief(params: {
     billsRes,
   ] = await Promise.all([
     safeRead(permissions.orders, async () => {
-      const { data, error } = await admin.from('tenants').select('id, order_backend, convex_deployment_url').eq('id', params.store.id).single()
+      const { data, error } = await session.from('tenants').select(ORDER_BACKEND_TENANT_COLUMNS).eq('id', params.store.id).single()
       if (error || !data) return null
-      return readLiveOrderStats(data as unknown as Tenant)
+      // The database column is text. readLiveOrderStats validates the pin through resolveOrderBackend.
+      return readLiveOrderStats({ ...(data as OrderBackendTenantFields), id: params.store.id })
     }),
     safeRead(permissions.analytics, () =>
       loadAdminDashboard(params.store.id, {
@@ -107,7 +107,7 @@ export async function loadOperationalBrief(params: {
     safeRead(params.flags.inventoryEnabled && permissions.inventory, async () => {
       const [ingredients, unitsRes] = await Promise.all([
         getIngredients(params.store.id),
-        admin.from('inventory_units').select('id, abbreviation').eq('tenant_id', params.store.id),
+        session.from('inventory_units').select('id, abbreviation').eq('tenant_id', params.store.id),
       ])
       const unitById = new Map((unitsRes.data ?? []).map((u) => [u.id, u.abbreviation]))
       return summarizeStock(ingredients, unitById)
@@ -122,8 +122,7 @@ export async function loadOperationalBrief(params: {
       return summarizeStaffActivity(page.events, window)
     }),
     safeRead(permissions.cashManage && params.flags.isPlatformOrders === true, async () => {
-      const sessionClient = await createClient()
-      const shifts = await readShiftsForDay(sessionClient, {
+      const shifts = await readShiftsForDay(session, {
         tenantId: params.store.id,
         day: todayManila,
         outletId: null,
@@ -131,8 +130,7 @@ export async function loadOperationalBrief(params: {
       return summarizeCashShifts(shifts)
     }),
     safeRead(permissions.expenses, async () => {
-      const sessionClient = await createClient()
-      const board = await readBillBoard(sessionClient, params.store.id, todayManila, null)
+      const board = await readBillBoard(session, params.store.id, todayManila, null)
       const billById = new Map(board.bills.map((b) => [b.id, b]))
       const occurrences = billsDue(board.bills, {
         today: todayManila,

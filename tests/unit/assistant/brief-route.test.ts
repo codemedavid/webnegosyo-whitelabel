@@ -8,7 +8,19 @@ jest.mock('server-only', () => ({}))
 const mockVerify = jest.fn()
 const mockLimit = jest.fn()
 const mockOrders = jest.fn()
-jest.mock('@/lib/admin-service', () => ({ verifyTenantAdmin: (...args: unknown[]) => mockVerify(...args) }))
+jest.mock('@/lib/admin-service', () => ({
+  verifyTenantAdmin: (...args: unknown[]) => mockVerify(...args),
+  verifyTenantPermission: async (tenant: string, permission: string, access: string) => {
+    const verified = await mockVerify(tenant, access)
+    if (!verified.userRole.permissions.includes(permission)) throw new Error('Unauthorized: Missing permission for this feature')
+    return verified
+  },
+}))
+jest.mock('@/lib/supabase/server', () => ({
+  createClient: async () => ({
+    from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { order_backend: 'platform' } }) }) }) }),
+  }),
+}))
 jest.mock('@/lib/distributed-rate-limit', () => ({ checkRateLimit: () => mockLimit() }))
 jest.mock('@/lib/dashboard/live-orders', () => ({ readLiveOrderStats: () => mockOrders() }))
 
@@ -18,7 +30,6 @@ jest.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     from: () => ({ select: () => ({ eq: () => ({
       maybeSingle: async () => ({ data: mockTenant }),
-      single: async () => ({ data: mockTenant }),
     }) }) }),
   }),
 }))
