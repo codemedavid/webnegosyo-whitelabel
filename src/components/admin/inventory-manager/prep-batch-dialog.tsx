@@ -9,12 +9,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { PrepPlan } from '@/lib/inventory/prep-batch'
 import { STORE_POOL_LABEL, type SelectableBranch } from '@/lib/inventory/stock-outlet'
-import type { InventoryItem } from '@/types/database'
 
 interface PrepBatchDialogProps {
   tenantId: string
   tenantSlug: string
-  item: InventoryItem
+  item: { id: string; name: string; stock_unit_id: string }
   unit: string
   branches: SelectableBranch[]
   initialOutlet: string | null
