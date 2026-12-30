@@ -59,6 +59,7 @@ interface StockMovementSheetProps {
    * whole store.
    */
   outletId?: string | null;
+  locationStatus?: string | null;
   outlets?: readonly { id: string; name: string }[];
   /**
    * The count session running on this shelf, if there is one. Passed down so a
@@ -91,6 +92,7 @@ export function StockMovementSheet({
   item,
   outletId,
   outlets = [],
+  locationStatus,
   openCountId,
   initialReason,
   onClose,
@@ -238,7 +240,7 @@ export function StockMovementSheet({
             )}
             {makingBatch && item?.isPrep ? (
               <BatchForm key={item.id + outletId} tenantId={tenantId} item={item} outletId={outletId}
-                outlets={outlets} busy={isSaving} setBusy={setIsSaving}
+                outlets={outlets} locationStatus={locationStatus} busy={isSaving} setBusy={setIsSaving}
                 onSaved={(quantity) => {
                   close();
                   onRecorded({ reason: "prep_in", quantity, unitCost: null, itemName: item.name });
@@ -412,21 +414,23 @@ export function StockMovementSheet({
   );
 }
 
-function BatchForm({ tenantId, item, outletId, outlets, busy, setBusy, onSaved }: {
+function BatchForm({ tenantId, item, outletId, outlets, locationStatus, busy, setBusy, onSaved }: {
   tenantId: string;
   item: StockItemView;
   outletId?: string | null;
+  locationStatus?: string | null;
   outlets: NonNullable<StockMovementSheetProps["outlets"]>;
   busy: boolean;
   setBusy: (value: boolean) => void;
   onSaved: (quantity: number) => void;
 }) {
   const [selected, setSelected] = useState<string | null | undefined>();
-  const location = outletId ?? (selected !== undefined ? selected
-    : outlets.length === 1 ? outlets[0].id : outlets.length === 0 ? null : undefined);
   const [amount, setAmount] = useState("");
   const [review, setReview] = useState<{ plan: PrepPlan; key: string } | null>(null);
   const [error, setError] = useState("");
+  const location = review ? review.plan.outlet : outletId ?? (selected !== undefined ? selected
+    : outlets.length === 1 ? outlets[0].id : outlets.length === 0 ? null : undefined);
+  if (!outletId && !review && locationStatus) return <Text style={styles.label}>{locationStatus}</Text>;
   const quantity = Number(amount);
   const disabled = busy || location === undefined || !(quantity > 0) || !Number.isFinite(quantity);
 

@@ -74,7 +74,7 @@ describe("StockMovementSheet: did you mean…?", () => {
 
 it("reviews and confirms a batch at the selected branch", async () => {
   const onRecorded = jest.fn();
-  const plan = { inputs: [{ id: "grounds", name: "Ground Coffee", quantity: 120, unit: "g" }], quantity: 800, unit: "g", unitId: "grams" };
+  const plan = { outlet: "north", inputs: [{ id: "grounds", name: "Ground Coffee", quantity: 120, unit: "g" }], quantity: 800, unit: "g", unitId: "grams" };
   mockSubmitStockMovement.mockResolvedValueOnce({ plan }).mockResolvedValueOnce({ balances: { i1: 800 } });
   render(<StockMovementSheet tenantId="t1" outletId="north" item={{ ...POWDER, name: "Brewed Coffee", isPrep: true, stockUnitId: "grams", unitAbbreviation: "g" }} onClose={jest.fn()} onRecorded={onRecorded} />);
   fireEvent.press(screen.getByText("Make a batch"));
@@ -99,4 +99,13 @@ it("requires an explicit location when the owner has several branches", () => {
   mockSubmitStockMovement.mockReturnValueOnce(new Promise(() => {}));
   fireEvent.press(screen.getByText("Review batch"));
   expect(mockSubmitStockMovement.mock.calls[0][2]).toBe("s");
+});
+
+it("does not default to the store pool when branches are unavailable", () => {
+  render(<StockMovementSheet tenantId="t1" outlets={[]} locationStatus="Could not load your branches"
+    item={{ ...POWDER, isPrep: true }} onClose={jest.fn()} onRecorded={jest.fn()} />);
+  fireEvent.press(screen.getByText("Make a batch"));
+  expect(screen.getByText("Could not load your branches")).toBeTruthy();
+  expect(screen.queryByText("Store pool")).toBeNull();
+  expect(screen.queryByText("Review batch")).toBeNull();
 });

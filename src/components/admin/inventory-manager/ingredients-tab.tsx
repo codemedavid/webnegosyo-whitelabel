@@ -289,7 +289,7 @@ export function IngredientsTab({
           <DialogHeader>
             <DialogTitle>{recipeItem ? `Recipe — ${recipeItem.name}` : 'Recipe'}</DialogTitle>
             <DialogDescription>
-              Saving this recipe leaves stock unchanged. When you prepare it, open Stock and choose Make a batch.
+              Saving this recipe leaves stock unchanged. When you prepare it, choose Record, then Make a batch.
             </DialogDescription>
           </DialogHeader>
           {recipeItem && (

@@ -73,7 +73,7 @@ export default function IngredientScreen() {
   // Stock value and unit cost are absent without `costs` — never ₱0 or "Not set".
   const canSeeCosts = useHasPermission("costs");
   const scope = useBranchScope();
-  const { outlets } = useOutlets();
+  const { outlets, isLoading: loadingOutlets, error: outletsError } = useOutlets();
   const outletId = scope.kind === "branch" ? scope.outletId : undefined;
 
   const [item, setItem] = useState<StockItemView | null>(null);
@@ -392,6 +392,7 @@ export default function IngredientScreen() {
         item={recording}
         outletId={outletId}
         outlets={outlets}
+        locationStatus={loadingOutlets ? "Loading branches…" : outletsError}
         openCountId={openCountId}
         initialReason={reason}
         onClose={() => setRecording(null)}
