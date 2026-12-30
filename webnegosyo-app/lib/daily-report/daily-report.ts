@@ -70,6 +70,8 @@ export interface DailyReportRow {
    * the row's arithmetic would not add up.
    */
   transferred: number
+  /** Signed quantity made in-house or used by a batch. */
+  prep?: number
   /** The short side of `countAdjustment` only — a positive number of units lost. */
   shrinkage: number
   /** On hand after the last movement of the window. */
@@ -117,7 +119,7 @@ function magnitude(signedTotal: number): number {
  * Reconcile a window of the ledger into one row per ingredient that moved.
  *
  * The identity every row satisfies is
- * `opening + received − sold − waste + transferred ± countAdjustment = closing`,
+ * `opening + received − sold − waste + transferred + prep ± countAdjustment = closing`,
  * which is what
  * makes the report checkable by eye rather than merely believable.
  */
@@ -182,7 +184,7 @@ function branchKeyOf(movement: DailyReportMovement): string {
  * as a single stream take the opening from whichever branch moved first and the
  * closing from whichever moved last. For a single-shop tenant those are the
  * same shelf and nothing changes; for a branched one the row stops satisfying
- * `opening + received − sold − waste + transferred ± count = closing`, and a
+ * `opening + received − sold − waste + transferred + prep ± count = closing`, and a
  * row a merchant cannot check by eye is worse than no row.
  *
  * Branches that did not move today contribute nothing to EITHER figure, so the
@@ -255,9 +257,14 @@ function buildRow(
   let waste = 0
   let countAdjustment = 0
   let transferred = 0
+  let prep = 0
 
   for (const movement of ordered) {
     switch (movement.reason) {
+      case 'prep_in':
+      case 'prep_out':
+        prep += movement.quantityDelta
+        break
       case 'receive':
         received += movement.quantityDelta
         break
@@ -310,6 +317,7 @@ function buildRow(
     waste: wasteMagnitude,
     countAdjustment,
     transferred,
+    ...(prep ? { prep } : {}),
     shrinkage,
     closing,
     cogs: sold * ingredient.unitCost,

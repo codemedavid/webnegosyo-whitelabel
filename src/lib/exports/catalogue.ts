@@ -547,6 +547,7 @@ const SHEET_LIST: readonly SheetDef[] = [
       { id: 'received', header: 'Received', kind: 'number' },
       { id: 'used', header: 'Used by sales', kind: 'number' },
       { id: 'wasted', header: 'Wasted', kind: 'number' },
+      { id: 'prep', header: 'Net prep quantity', kind: 'number' },
       { id: 'transferred', header: 'Moved between branches', kind: 'number' },
       { id: 'count_change', header: 'Changed by a count', kind: 'number' },
       { id: 'missing', header: 'Missing', kind: 'number' },

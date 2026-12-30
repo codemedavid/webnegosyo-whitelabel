@@ -476,3 +476,12 @@ describe('buildDailyInventoryReport — a day across two branches', () => {
     expect(report.rows[0].shrinkage).toBe(40)
   })
 })
+
+test('prep moves stock without recording a purchase, sale, loss or count', () => {
+  const report = buildDailyInventoryReport({
+    ingredients: [FLOUR],
+    movements: [movement({ reason: 'prep_out', quantityDelta: -120, balanceAfter: 880 })],
+  })
+  expect(report.rows[0]).toMatchObject({ opening: 1000, prep: -120, closing: 880, received: 0,
+    sold: 0, waste: 0, cogs: 0, shrinkage: 0, wasCounted: false })
+})

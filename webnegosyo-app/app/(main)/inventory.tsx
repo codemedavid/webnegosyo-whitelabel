@@ -558,6 +558,7 @@ export default function InventoryScreen() {
         tenantId={tenantId ?? ""}
         item={recording}
         outletId={outletId}
+        outlets={outlets}
         openCountId={count?.id ?? null}
         initialReason={recordingReason}
         onClose={() => setRecording(null)}

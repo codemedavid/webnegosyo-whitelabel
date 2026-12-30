@@ -12,6 +12,7 @@
  * happened to be holding.
  */
 
+import type { StockLevelInput } from '@/lib/inventory/low-stock'
 import { invalidateStockCeilings } from '@/lib/inventory/ceilings-cache'
 import { createClient } from '@/lib/supabase/server'
 import { reportStockFailure } from '@/lib/inventory/stock-failure-report'
@@ -58,9 +59,9 @@ function toUnit(row: InventoryUnitRow): InventoryUnit {
 }
 
 /** Alerting must never unwind a movement the merchant already recorded. */
-async function notifyStockLevelChanges(
+export async function notifyStockLevelChanges(
   tenantId: string,
-  items: readonly InventoryItem[],
+  items: readonly StockLevelInput[],
   deltas: ReadonlyMap<string, number>,
   outletId?: string | null,
 ): Promise<void> {

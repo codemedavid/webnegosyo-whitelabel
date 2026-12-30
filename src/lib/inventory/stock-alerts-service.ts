@@ -22,7 +22,6 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { reportStockFailure } from '@/lib/inventory/stock-failure-report'
-import type { InventoryItem } from '@/types/database'
 import {
   detectOutAgain,
   detectStockCrossings,
@@ -427,7 +426,7 @@ async function refreshOpenAlerts(
  */
 export async function processStockLevelChanges(
   tenantId: string,
-  items: readonly InventoryItem[],
+  items: readonly StockLevelInput[],
   deltas: ReadonlyMap<string, number>,
   outletId?: string | null,
 ): Promise<StockLevelChangeResult> {
@@ -455,7 +454,7 @@ export async function processStockLevelChanges(
 async function processAlerts(
   supabase: ReturnType<typeof createAdminClient>,
   tenantId: string,
-  items: readonly InventoryItem[],
+  items: readonly StockLevelInput[],
   deltas: ReadonlyMap<string, number>,
   outletId: AlertOutlet,
   judgeUncounted: boolean,

@@ -79,3 +79,25 @@ describe('InventoryManager prep recipes', () => {
     expect(screen.queryByTestId('recipe-editor')).not.toBeInTheDocument()
   })
 })
+
+const mockBatch = jest.fn()
+jest.mock('@/app/actions/inventory', () => ({
+  prepBatchAction: (...args: unknown[]) => mockBatch(...args),
+  getStockMovementsAction: async () => ({ success: true, data: [] }),
+}))
+
+it('previews the exact ingredients before posting a batch and updates both rows', async () => {
+  const plan = { inputs: [{ id: 'i1', name: 'Flour', quantity: 120, unit: 'g' }], quantity: 800, unit: 'g', unitId: 'u-gram' }
+  mockBatch.mockResolvedValueOnce({ plan }).mockResolvedValueOnce({ balances: { p1: 800, i1: 880 } })
+  renderManager([DOUGH, { ...FLOUR, current_qty: 1000 }])
+  fireEvent.click(screen.getByRole('button', { name: /record stock for pizza dough/i }))
+  fireEvent.click(screen.getByRole('button', { name: 'Make a batch' }))
+  fireEvent.change(screen.getByLabelText(/quantity made/i), { target: { value: '800' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Review batch' }))
+  expect(await screen.findByText(/120 g.*Flour/)).toBeInTheDocument()
+  expect(mockBatch).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Record batch' }))
+  expect(await screen.findByText(/880/)).toBeInTheDocument()
+  expect(screen.getByText(/800/)).toBeInTheDocument()
+  expect(mockBatch.mock.calls[1][2]).toMatchObject({ expected: plan, requestId: expect.any(String) })
+})

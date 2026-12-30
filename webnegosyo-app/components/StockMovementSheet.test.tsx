@@ -9,6 +9,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 
 const mockSubmitStockMovement = jest.fn();
 jest.mock("../lib/inventory-movement-service", () => ({
+  submitPrepBatch: (...args: unknown[]) => mockSubmitStockMovement(...args),
   submitStockMovement: (...args: unknown[]) => mockSubmitStockMovement(...args),
 }));
 jest.mock("../lib/use-has-permission", () => ({ useHasPermission: () => true }));
@@ -69,4 +70,33 @@ describe("StockMovementSheet: did you mean…?", () => {
     fireEvent.press(screen.getByText("Add to stock"));
     await waitFor(() => expect(mockSubmitStockMovement).toHaveBeenCalled());
   });
+});
+
+it("reviews and confirms a batch at the selected branch", async () => {
+  const onRecorded = jest.fn();
+  const plan = { inputs: [{ id: "grounds", name: "Ground Coffee", quantity: 120, unit: "g" }], quantity: 800, unit: "g", unitId: "grams" };
+  mockSubmitStockMovement.mockResolvedValueOnce({ plan }).mockResolvedValueOnce({ balances: { i1: 800 } });
+  render(<StockMovementSheet tenantId="t1" outletId="north" item={{ ...POWDER, name: "Brewed Coffee", isPrep: true, stockUnitId: "grams", unitAbbreviation: "g" }} onClose={jest.fn()} onRecorded={onRecorded} />);
+  fireEvent.press(screen.getByText("Make a batch"));
+  fireEvent.changeText(screen.getByLabelText("Quantity made"), "800");
+  fireEvent.press(screen.getByText("Review batch"));
+  expect(await screen.findByText(/120 g.*Ground Coffee/)).toBeTruthy();
+  expect(onRecorded).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByText("Record batch"));
+  await waitFor(() => expect(onRecorded).toHaveBeenCalledWith(expect.objectContaining({ reason: "prep_in" })));
+  expect(mockSubmitStockMovement.mock.calls[1][1]).toMatchObject({ expected: plan, requestId: "req-1" });
+  expect(mockSubmitStockMovement.mock.calls[1][2]).toBe("north");
+});
+
+it("requires an explicit location when the owner has several branches", () => {
+  render(<StockMovementSheet tenantId="t1" outlets={[{ id: "n", name: "North" }, { id: "s", name: "South" }]}
+    item={{ ...POWDER, isPrep: true }} onClose={jest.fn()} onRecorded={jest.fn()} />);
+  fireEvent.press(screen.getByText("Make a batch"));
+  fireEvent.changeText(screen.getByLabelText("Quantity made"), "1");
+  fireEvent.press(screen.getByText("Review batch"));
+  expect(mockSubmitStockMovement).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByText("South"));
+  mockSubmitStockMovement.mockReturnValueOnce(new Promise(() => {}));
+  fireEvent.press(screen.getByText("Review batch"));
+  expect(mockSubmitStockMovement.mock.calls[0][2]).toBe("s");
 });

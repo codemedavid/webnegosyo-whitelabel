@@ -439,6 +439,8 @@
     "20261117120000_shift_non_cash_left_to_owner.sql",
     "20261122120000_save_dish_recipes.sql",
     "20261124120000_profit_ledger_corrections.sql",
-    "20261124180000_paid_needs_method_or_ledger.sql"
+    "20261124180000_paid_needs_method_or_ledger.sql",
+    "20261230120000_inventory_prep_batch.sql",
+    "20261230120100_prep_batch_tracking.sql"
   ]
 }

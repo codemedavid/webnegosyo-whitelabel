@@ -2,6 +2,10 @@
 
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import { createClient } from '@/lib/supabase/server'
+import { resolveBranchScope } from '@/lib/outlets/branch-scope'
+import { requireGrant, PERMISSION_REFUSALS } from '@/lib/inventory/permission-gate'
+import { runPrepBatch, type PrepInput, type PrepResult } from '@/lib/inventory/prep-batch'
 import { verifyTenantAdmin } from '@/lib/admin-service'
 import { ingredientsForCaller } from '@/lib/inventory/cost-visibility'
 import {
@@ -241,6 +245,17 @@ export async function deleteRecipeForTargetAction(
 // ============================================
 // Stock movements (append-only ledger)
 // ============================================
+
+export async function prepBatchAction(tenantId: string, tenantSlug: string, input: PrepInput): Promise<PrepResult> {
+  try {
+    const { userRole } = await requireGrant(tenantId, 'inventory', 'create', PERMISSION_REFUSALS.recordStock)
+    const result = await runPrepBatch(await createClient(), tenantId, resolveBranchScope(userRole), input)
+    if ('balances' in result) revalidatePath(inventoryPath(tenantSlug))
+    return result
+  } catch {
+    return { error: 'Could not confirm the batch. Retry here or check stock history.' }
+  }
+}
 
 /**
  * Record one stock movement. Returns the item as it stands afterwards so the

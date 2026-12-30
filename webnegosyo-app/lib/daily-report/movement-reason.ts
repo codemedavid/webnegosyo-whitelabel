@@ -22,6 +22,8 @@ export const MOVEMENT_REASONS = [
   // the report does anything with them yet. See the note in `daily-report.ts`.
   "transfer_out",
   "transfer_in",
+  "prep_in",
+  "prep_out",
 ] as const;
 
 export type StockMovementReason = (typeof MOVEMENT_REASONS)[number];

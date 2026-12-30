@@ -120,4 +120,6 @@ export const MOVEMENT_LABEL: Readonly<Record<string, string>> = {
   void: 'Order cancelled',
   transfer_out: 'Sent to a branch',
   transfer_in: 'Arrived from a branch',
+  prep_in: 'Made in-house',
+  prep_out: 'Used in prep',
 }

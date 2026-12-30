@@ -56,6 +56,8 @@ const REASON_LABELS: Record<string, string> = {
   void: "Order voided",
   transfer_out: "Sent to branch",
   transfer_in: "Received from branch",
+  prep_in: "Made in-house",
+  prep_out: "Used in prep",
 };
 
 const MINUS = "−";

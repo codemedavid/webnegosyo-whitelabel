@@ -12509,6 +12509,17 @@ export type Database = {
           unit_cost: number
         }[]
       }
+      inventory_prep_batch: {
+        Args: {
+          p_expected: Json
+          p_item: string
+          p_outlet: string
+          p_quantity: number
+          p_request_id: string
+          p_tenant: string
+        }
+        Returns: Json
+      }
       inventory_recent_own_movements: {
         Args: { p_tenant_id: string }
         Returns: number
