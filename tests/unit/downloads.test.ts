@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { compareReleaseVersions } from "@/lib/app-releases/input";
 import { desktopDownloads, mobileDownloads } from "@/lib/downloads";
 
 /**
@@ -69,25 +70,28 @@ describe("mobileDownloads config", () => {
     }
   });
 
-  test("the Android APK advertises the version the app is actually on", () => {
-    // The APK version here is hand-maintained, so it silently drifts behind
-    // the app every release: the page offered 1.0.2 while the app shipped
-    // 1.0.4, telling merchants they were downloading a build that no longer
-    // existed. Pin it to the Expo config so the drift fails the suite instead.
+  test("the published APK never falls behind the merchant app source", () => {
+    // A signed release can be ahead of the Expo checkout on the web branch.
     const android = mobileDownloads.find((app) => app.platform === "android");
 
-    expect(android?.version).toBe(readMerchantAppVersion());
+    expect(android?.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(
+      compareReleaseVersions(android?.version ?? "", readMerchantAppVersion()),
+    ).toBeGreaterThanOrEqual(0);
   });
 
-  test("the APK link outlives the build that produced it", () => {
-    // EAS artifact URLs expire after ~30 days on the free tier and the button
-    // then 404s silently — 1.0.5 shipped pointing at one. A GitHub Release
-    // asset never expires, so that is what the page is allowed to link.
+  test("the Android card links to the verified, versioned Cloudflare APK", () => {
+    // Pin the signed artifact independently of the checkout. An expiring EAS
+    // URL or a mutable latest.apk would break older onboarding links.
     const android = mobileDownloads.find((app) => app.platform === "android");
 
-    expect(android?.href).toContain("github.com");
-    expect(android?.href).toContain("/releases/download/");
-    expect(android?.href).not.toContain("expo.dev/artifacts");
+    expect(android).toMatchObject({
+      available: true,
+      kind: "apk",
+      version: "1.0.25",
+      size: "125 MB",
+      href: "https://media.webnegosyo.com/downloads/merchant/SmartMenu-1.0.25-build60.apk",
+    });
   });
 
   test("iOS ships through the App Store, not as a sideloaded file", () => {
@@ -122,7 +126,7 @@ describe("desktopDownloads config", () => {
   });
 
   test("an offered build links to a GitHub Release asset that outlives it", () => {
-    // Same rule the APK lives by: a Release asset is exempt from the file
+    // A desktop Release asset is exempt from the file
     // limit and never expires, so the link cannot rot unattended.
     const offered = desktopDownloads.filter((build) => build.available);
 
