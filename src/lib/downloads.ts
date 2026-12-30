@@ -1,13 +1,9 @@
 /**
  * Central config for the public download page (`/download`).
  *
- * Every binary this page offers is hosted as a **GitHub Release asset**, for
- * both desktop and mobile. Nothing is served out of `public/downloads/`:
- * `.gitignore` excludes the installers there because they exceed GitHub's
- * 100 MB *file* limit, so they never reach the deployment and the buttons
- * pointing at them 404 for every visitor who clicks one. Release assets are
- * exempt from that limit and never expire, which is why the Android APK
- * moved to one and why the desktop builds do too.
+ * Android installers live on Cloudflare R2 and desktop installers on GitHub
+ * Releases. Keep binaries out of public/downloads/ because the deployment
+ * excludes large installers.
  *
  * A build with no hosted asset is `available: false` with a null `href`: the
  * card renders as "Coming soon" instead of a button to a 404.
@@ -79,23 +75,9 @@ export interface MobileDownload {
 }
 
 /**
- * Android is not on Google Play yet, so it ships as a sideloaded APK.
- *
- * The APK is hosted off-repo: at ~112 MB it exceeds GitHub's 100 MB *file*
- * limit, so it cannot be committed to `public/downloads/`.
- *
- * `href` points at a **GitHub Release asset**, not an EAS artifact URL. EAS
- * artifacts expire after ~30 days on the free tier and the button then 404s
- * silently, with nothing on the page to say so — 1.0.5 shipped that way and
- * was three weeks from breaking unattended. Release assets never expire and
- * are exempt from the 100 MB file limit on a public repo, which is why 1.0.4
- * used one and why every release since 1.0.7 does.
- *
- * To ship an Android release: build `production-apk`, download the artifact,
- * then `gh release create merchant-app-v<version> <file> --target main` and
- * point `href` at the asset's download URL. The version below is pinned to
- * `webnegosyo-app/app.config.ts` by `tests/unit/downloads.test.ts`, so letting
- * it drift behind the app fails the suite instead of misleading merchants.
+ * Upload each signed production-apk build to its own immutable R2 key.
+ * Verify the public download against the signed file before updating this
+ * card and the Android release policy. Onboarding emails reuse this URL.
  */
 export const mobileDownloads: MobileDownload[] = [
   {
@@ -111,9 +93,9 @@ export const mobileDownloads: MobileDownload[] = [
     label: "WebNegosyo for Android",
     store: "Direct download",
     kind: "apk",
-    href: "https://github.com/codemedavid/webnegosyo-whitelabel/releases/download/merchant-app-v1.0.23/WebNegosyo-1.0.23-build59.apk",
+    href: "https://media.webnegosyo.com/downloads/merchant/SmartMenu-1.0.25-build60.apk",
     available: true,
-    version: "1.0.23",
-    size: "124 MB",
+    version: "1.0.25",
+    size: "125 MB",
   },
 ];
