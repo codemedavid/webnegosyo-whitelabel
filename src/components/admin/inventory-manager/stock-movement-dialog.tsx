@@ -5,8 +5,9 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { PrepBatchDialog } from './prep-batch-dialog'
 import { StockHistoryList } from '@/components/admin/stock-history-list'
 import { BranchStockPanel } from '@/components/admin/branch-stock-panel'
 import type { BranchStockSummary } from '@/lib/inventory/branch-stock-summary'
@@ -78,13 +79,14 @@ interface StockMovementDialogProps {
    * ingredient's current, blended cost — not even as a placeholder.
    */
   canSeeCosts: boolean
+  onBatchSaved: (balances: Record<string, number>) => void
   onSaved: (item: InventoryItem) => void
   onClose: () => void
 }
 
 /** Each open starts a fresh draft; failed writes keep it mounted for retry. */
 export function StockMovementDialog({ tenantId, tenantSlug, item: stockItem, reason,
-  units, branches, branchStockByItemId, openCountId, openCountOutletId, canSeeCosts, onSaved, onClose,
+  units, branches, branchStockByItemId, openCountId, openCountOutletId, canSeeCosts, onSaved, onBatchSaved, onClose,
 }: StockMovementDialogProps) {
   // No router.refresh() after a save: the inventory actions revalidate, and a
   // revalidating Server Action already re-renders this route in its response.
@@ -96,6 +98,7 @@ export function StockMovementDialog({ tenantId, tenantSlug, item: stockItem, rea
     outlet_id: resolveDefaultMovementOutlet(branches),
     ...(reason ? { reason } : {}),
   }))
+  const [makingBatch, setMakingBatch] = useState(false)
   const [isRecording, setIsRecording] = useState(false)
   const [stockError, setStockError] = useState<string | null>(null)
   // "4000 kg?" — asked once per figure; the second tap on the same figure saves.
@@ -177,11 +180,18 @@ export function StockMovementDialog({ tenantId, tenantSlug, item: stockItem, rea
     }
   }
 
+  if (makingBatch) {
+    return <PrepBatchDialog tenantId={tenantId} tenantSlug={tenantSlug} item={stockItem}
+      unit={unitLabel(stockItem.stock_unit_id)} branches={branches} initialOutlet={stockDraft.outlet_id}
+      onClose={onClose} onSaved={onBatchSaved} />
+  }
+
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto]">
         <DialogHeader>
-          <DialogTitle>{stockItem ? `Stock — ${stockItem.name}` : 'Stock'}</DialogTitle>
+          <DialogTitle>Stock — {stockItem.name}</DialogTitle>
+          <DialogDescription className="sr-only">Record stock or check recent changes.</DialogDescription>
         </DialogHeader>
 
         {stockItem && (
@@ -189,6 +199,15 @@ export function StockMovementDialog({ tenantId, tenantSlug, item: stockItem, rea
             <p className="text-sm text-muted-foreground">
               {formatQuantity(stockItem.current_qty)} {unitLabel(stockItem.stock_unit_id)} on hand
             </p>
+
+            {stockItem.is_prep && (
+              <div className="space-y-2 rounded-lg border p-3">
+                <Button type="button" disabled={isRecording} onClick={() => setMakingBatch(true)}>Make a batch</Button>
+                <p className="text-xs text-muted-foreground">
+                  Making a batch deducts ingredients. Deliveries and counts only update {stockItem.name}.
+                </p>
+              </div>
+            )}
 
             {/*
               The figure above is the chain roll-up, which reads the same

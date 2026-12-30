@@ -509,7 +509,7 @@ export interface StockMovement {
   id: string;
   tenant_id: string;
   inventory_item_id: string;
-  reason: 'receive' | 'stocktake' | 'waste' | 'sale' | 'void';
+  reason: 'receive' | 'stocktake' | 'waste' | 'sale' | 'void' | 'transfer_in' | 'transfer_out' | 'prep_in' | 'prep_out';
   quantity_delta: number;
   entered_quantity?: number | null;
   entered_unit_id?: string | null;

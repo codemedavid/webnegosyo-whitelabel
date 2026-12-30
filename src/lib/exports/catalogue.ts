@@ -555,6 +555,7 @@ const SHEET_LIST: readonly SheetDef[] = [
       { id: 'used_cost', header: 'Cost of what was used', kind: 'money', needs: 'costs' },
       { id: 'wasted_cost', header: 'Cost of waste', kind: 'money', needs: 'costs' },
       { id: 'missing_cost', header: 'Cost of what is missing', kind: 'money', needs: 'costs' },
+      { id: 'prep', header: 'Net prep quantity', kind: 'number' },
     ],
   },
   {

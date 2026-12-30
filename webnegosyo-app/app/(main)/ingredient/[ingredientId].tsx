@@ -4,6 +4,7 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useAuthStore } from "../../../stores/auth-store";
 import { useHasPermission } from "../../../lib/use-has-permission";
 import { useBranchScope } from "../../../lib/use-branch-scope";
+import { useOutlets } from "../../../lib/use-outlets";
 import { loadInventoryStock } from "../../../lib/inventory-service";
 import { formatStockQuantity, stockFillRatio, type StockItemView } from "../../../lib/inventory-stock";
 import { valueOf } from "../../../lib/inventory-insights";
@@ -72,6 +73,7 @@ export default function IngredientScreen() {
   // Stock value and unit cost are absent without `costs` — never ₱0 or "Not set".
   const canSeeCosts = useHasPermission("costs");
   const scope = useBranchScope();
+  const { outlets, isLoading: loadingOutlets, error: outletsError } = useOutlets();
   const outletId = scope.kind === "branch" ? scope.outletId : undefined;
 
   const [item, setItem] = useState<StockItemView | null>(null);
@@ -389,6 +391,8 @@ export default function IngredientScreen() {
         tenantId={tenantId ?? ""}
         item={recording}
         outletId={outletId}
+        outlets={outlets}
+        locationStatus={loadingOutlets ? "Loading branches…" : outletsError}
         openCountId={openCountId}
         initialReason={reason}
         onClose={() => setRecording(null)}

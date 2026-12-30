@@ -117,7 +117,7 @@ export default function InventoryScreen() {
   // Names for the two ends of a transfer. Deliberately NOT filtered to the
   // branch being viewed: a manager receiving from another shop has to be told
   // which shop it came from, and that is a branch they cannot otherwise reach.
-  const { outlets } = useOutlets();
+  const { outlets, isLoading: loadingOutlets, error: outletsError } = useOutlets();
   const branchNames = useMemo(
     () => Object.fromEntries(outlets.map((outlet) => [outlet.id, outlet.name])),
     [outlets],
@@ -558,6 +558,8 @@ export default function InventoryScreen() {
         tenantId={tenantId ?? ""}
         item={recording}
         outletId={outletId}
+        outlets={outlets}
+        locationStatus={loadingOutlets ? "Loading branches…" : outletsError}
         openCountId={count?.id ?? null}
         initialReason={recordingReason}
         onClose={() => setRecording(null)}

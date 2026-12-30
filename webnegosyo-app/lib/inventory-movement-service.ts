@@ -61,6 +61,44 @@ export async function submitStockMovement(
   outletId?: string | null,
   options: MovementOptions = {},
 ): Promise<MovementResult> {
+  const body = await postMovement(tenantId, payload, outletId, options);
+  return { currentQty: Number(body?.item?.current_qty ?? 0) };
+}
+
+export interface PrepPlan {
+  item: string;
+  outlet: string | null;
+  quantity: number;
+  unit: string;
+  unitId: string;
+  inputs: { id: string; name: string; quantity: number; unit: string; unitId: string }[];
+}
+
+interface PrepInput {
+  inventory_item_id: string;
+  quantity: number;
+  expected?: PrepPlan;
+  requestId?: string;
+}
+
+export async function submitPrepBatch(
+  tenantId: string,
+  input: PrepInput,
+  outletId: string | null,
+): Promise<{ plan: PrepPlan } | { balances: Record<string, number> }> {
+  const body = await postMovement(tenantId, { ...input, reason: "prep_batch", outletId }, outletId, {});
+  if (input.requestId ? !body?.balances : !body?.plan?.inputs?.length) {
+    throw new Error("Could not confirm this batch. Check stock history.");
+  }
+  return body;
+}
+
+async function postMovement(
+  tenantId: string,
+  payload: MovementPayload | (PrepInput & { reason: "prep_batch"; outletId: string | null }),
+  outletId: string | null | undefined,
+  options: MovementOptions,
+) {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   // Checked before the request so an expired session reads as "sign in again"
@@ -129,8 +167,5 @@ export async function submitStockMovement(
     throw new Error(body?.error ?? "That did not save. Try again.");
   }
 
-  // The screen shows what the ledger settled on, never the phone's arithmetic,
-  // so an adjusted or partially-applied write cannot leave a confident wrong
-  // number in front of the merchant.
-  return { currentQty: Number(body?.item?.current_qty ?? 0) };
+  return body;
 }

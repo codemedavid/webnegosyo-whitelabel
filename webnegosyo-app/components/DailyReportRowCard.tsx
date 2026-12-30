@@ -34,6 +34,7 @@ function describeRow(row: DailyReportRow): string {
     row.waste > 0 ? `Wasted ${formatQuantity(row.waste, unit)}.` : "",
     // Named for a screen reader too — otherwise the closing balance moves with
     // nothing in the spoken sentence to account for it.
+    row.prep ? `${row.prep < 0 ? "Used in prep" : "Made in-house"} ${formatQuantity(Math.abs(row.prep), unit)}.` : "",
     row.transferred !== 0
       ? `${row.transferred < 0 ? "Sent" : "Received"} ${formatQuantity(
           Math.abs(row.transferred),
@@ -95,6 +96,12 @@ export function DailyReportRowCard({ row }: Props) {
           and an unexplained gap on a stock report invites exactly the wrong
           conclusion.
         */}
+        {row.prep != null && (
+          <Text style={[styles.tag, styles.tagTransfer]}>
+            {row.prep < 0 ? "Used in prep" : "Made in-house"}{" "}
+            {formatQuantity(Math.abs(row.prep), unit)}
+          </Text>
+        )}
         {row.transferred !== 0 && (
           <Text style={[styles.tag, styles.tagTransfer]}>
             {row.transferred < 0 ? "Sent out" : "Received in"}{" "}

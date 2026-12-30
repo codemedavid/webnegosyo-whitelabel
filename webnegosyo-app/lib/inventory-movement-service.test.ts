@@ -9,7 +9,7 @@
  * a write that never happened, and they would find out at the next stocktake.
  */
 
-import { submitStockMovement } from "./inventory-movement-service";
+import { submitStockMovement, submitPrepBatch } from "./inventory-movement-service";
 
 jest.mock("./supabase", () => ({
   supabase: { auth: { getSession: jest.fn() } },
@@ -146,5 +146,14 @@ describe("retrying a save", () => {
 
     const [, init] = (global.fetch as jest.Mock).mock.calls[0];
     expect(JSON.parse(init.body)).not.toHaveProperty("clientRequestId");
+  });
+});
+
+it("posts a prep preview to the stock endpoint with an explicit store pool", async () => {
+  const plan = { inputs: [{ id: "i2", name: "Ground Coffee", quantity: 120, unit: "g" }] };
+  (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ({ plan }) });
+  expect(await submitPrepBatch("t1", { inventory_item_id: "i1", quantity: 800 }, null)).toEqual({ plan });
+  expect(JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)).toEqual({
+    tenantId: "t1", inventory_item_id: "i1", quantity: 800, outletId: null, reason: "prep_batch",
   });
 });

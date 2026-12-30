@@ -404,6 +404,12 @@ export function DailyReportPanel({
                         column of zeros would cost every single-branch tenant a
                         column to describe something that never occurs.
                       */}
+                      {line.prep != null && (
+                        <Badge variant="outline" className="text-xs font-normal">
+                          {line.prep < 0 ? 'Used in prep' : 'Made in-house'}{' '}
+                          {formatQuantity(Math.abs(line.prep), line.stockUnitAbbreviation)}
+                        </Badge>
+                      )}
                       {line.transferred !== 0 && (
                         <Badge
                           variant="outline"

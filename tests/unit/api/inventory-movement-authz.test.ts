@@ -452,3 +452,20 @@ describe('POST /api/inventory/movement — what a failure tells the caller', () 
     expect(recordStockMovementWith).not.toHaveBeenCalled()
   })
 })
+
+describe('prep batches go through the inventory gate as one operation', () => {
+  test('a cashier cannot preview or post a batch', async () => {
+    const response = await post({ role: 'admin', tenant_id: TENANT, permissions: ['pos'] },
+      { reason: 'prep_batch', unit_id: undefined })
+    expect(response.status).toBe(403)
+    expect(recordStockMovementWith).not.toHaveBeenCalled()
+  })
+
+  test('even an owner cannot post an individual prep leg', async () => {
+    for (const reason of ['prep_in', 'prep_out']) {
+      const response = await post({ role: 'admin', tenant_id: TENANT, is_owner: true }, { reason })
+      expect(response.status).toBe(400)
+      expect(recordStockMovementWith).not.toHaveBeenCalled()
+    }
+  })
+})

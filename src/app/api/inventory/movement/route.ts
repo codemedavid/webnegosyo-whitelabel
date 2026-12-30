@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { runPrepBatch } from '@/lib/inventory/prep-batch'
 import { recordStockMovementWith } from '@/lib/inventory/stock-service'
 import { hasPermission, type PermissionHolder } from '@/lib/staff-permissions'
 import { movementInputForCaller, movementResultForCaller } from '@/lib/inventory/cost-visibility'
@@ -84,7 +85,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // Only the three a merchant makes by hand. `sale` and `void` belong to the
   // order path; accepting one here would let the app double-count against the
   // order that already moved the stock.
-  if (!MANUAL_REASONS.includes(reason as ManualReason)) {
+  if (reason !== 'prep_batch' && !MANUAL_REASONS.includes(reason as ManualReason)) {
     return NextResponse.json(
       { error: `reason must be one of ${MANUAL_REASONS.join(', ')}` },
       { status: 400 },
@@ -98,7 +99,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     )
   }
 
-  if (typeof unitId !== 'string') {
+  if (reason !== 'prep_batch' && typeof unitId !== 'string') {
     return NextResponse.json({ error: 'unit_id is required' }, { status: 400 })
   }
 
@@ -167,6 +168,10 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
+    if (reason === 'prep_batch') {
+      const result = await runPrepBatch(supabase as never, tenantId, resolveBranchScope(appUser as unknown as BranchScopedUser), body)
+      return NextResponse.json(result, { status: 'error' in result ? 400 : 200 })
+    }
     const caller = appUser as PermissionHolder
     const recorded = await recordStockMovementWith(
       // A Bearer-token client built from the untyped `createClient`, where the

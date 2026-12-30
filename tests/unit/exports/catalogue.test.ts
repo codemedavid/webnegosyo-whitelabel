@@ -89,7 +89,7 @@ describe("export catalogue", () => {
        "shifts": "business_day branch cashier drawer opened closed hours close_kind expected first_count final_count difference remittance shift_id",
        "stock_movements": "date time branch ingredient reason change unit balance unit_cost value note order_id",
        "stock_on_hand": "ingredient category quantity unit reorder_level state unit_cost value last_counted",
-       "stock_usage": "day ingredient unit opening received used wasted transferred count_change missing closing counted used_cost wasted_cost missing_cost",
+       "stock_usage": "day ingredient unit opening received used wasted transferred count_change missing closing counted used_cost wasted_cost missing_cost prep",
        "summary": "line value note",
      }
     `);

@@ -145,6 +145,8 @@ const MOVEMENT_LABELS: Readonly<Record<string, string>> = {
   stocktake: 'Counted',
   transfer_out: 'Sent to a branch',
   transfer_in: 'Arrived from a branch',
+  prep_in: 'Made in-house',
+  prep_out: 'Used in prep',
 }
 
 function movementsQuery(window: BookWindow, columns: string, options?: { count: 'exact'; head: true }) {
@@ -308,6 +310,7 @@ function usageRows(
         used: round4(row.sold),
         wasted: round4(row.waste),
         transferred: round4(row.transferred),
+        prep: round4(row.prep ?? 0),
         count_change: round4(row.countAdjustment),
         missing: round4(row.shrinkage),
         closing: round4(row.closing),

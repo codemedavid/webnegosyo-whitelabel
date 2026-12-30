@@ -24,7 +24,7 @@ import {
   type ManualMovementReason,
   type MovementDraft,
 } from "../lib/inventory-movement";
-import { submitStockMovement } from "../lib/inventory-movement-service";
+import { submitPrepBatch, submitStockMovement, type PrepPlan } from "../lib/inventory-movement-service";
 import { checkMovementEntry, type EntryDoubt } from "../lib/inventory-entry-check";
 import { newLocalOrderId } from "../lib/offline/local-id";
 import { formatStockQuantity, type StockItemView } from "../lib/inventory-stock";
@@ -59,6 +59,8 @@ interface StockMovementSheetProps {
    * whole store.
    */
   outletId?: string | null;
+  locationStatus?: string | null;
+  outlets?: readonly { id: string; name: string }[];
   /**
    * The count session running on this shelf, if there is one. Passed down so a
    * count entered here is filed under it AUTOMATICALLY — a tag the merchant had
@@ -89,6 +91,8 @@ export function StockMovementSheet({
   tenantId,
   item,
   outletId,
+  outlets = [],
+  locationStatus,
   openCountId,
   initialReason,
   onClose,
@@ -97,6 +101,7 @@ export function StockMovementSheet({
   const insets = useSafeAreaInsets();
   const canPriceDelivery = useHasPermission("costs");
   const [draft, setDraft] = useState<MovementDraft>(EMPTY_MOVEMENT_DRAFT);
+  const [makingBatch, setMakingBatch] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // "4000 kg?" — asked once per figure; the second tap on the same figure saves.
@@ -140,8 +145,10 @@ export function StockMovementSheet({
   const look = REASON_LOOK[draft.reason];
 
   const close = () => {
+    if (isSaving && makingBatch) return;
     // Reset here rather than on open: a sheet that reopens holding the last
     // delivery invites recording it twice.
+    setMakingBatch(false);
     setDraft(EMPTY_MOVEMENT_DRAFT);
     setError(null);
     setShownDoubt(null);
@@ -222,6 +229,23 @@ export function StockMovementSheet({
               </TouchableOpacity>
             </View>
 
+            {item?.isPrep && (
+              <TouchableOpacity accessibilityRole="button" style={styles.preview} disabled={isSaving}
+                onPress={() => setMakingBatch(!makingBatch)}>
+                <View style={styles.previewSide}>
+                  <Text style={styles.previewTo}>{makingBatch ? "Back to stock actions" : "Make a batch"}</Text>
+                  <Text style={styles.label}>Only a batch deducts recipe ingredients. A count corrects stock.</Text>
+                </View>
+              </TouchableOpacity>
+            )}
+            {makingBatch && item?.isPrep ? (
+              <BatchForm key={item.id + outletId} tenantId={tenantId} item={item} outletId={outletId}
+                outlets={outlets} locationStatus={locationStatus} busy={isSaving} setBusy={setIsSaving}
+                onSaved={(quantity) => {
+                  close();
+                  onRecorded({ reason: "prep_in", quantity, unitCost: null, itemName: item.name });
+                }} />
+            ) : <>
             <View style={styles.reasons}>
               {MANUAL_MOVEMENT_REASONS.map((reason) => {
                 const isActive = draft.reason === reason;
@@ -382,10 +406,90 @@ export function StockMovementSheet({
                 <Text style={styles.saveText}>{visibleDoubt ? visibleDoubt.confirmLabel : SAVE_LABELS[draft.reason]}</Text>
               )}
             </TouchableOpacity>
+            </>}
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+function BatchForm({ tenantId, item, outletId, outlets, locationStatus, busy, setBusy, onSaved }: {
+  tenantId: string;
+  item: StockItemView;
+  outletId?: string | null;
+  locationStatus?: string | null;
+  outlets: NonNullable<StockMovementSheetProps["outlets"]>;
+  busy: boolean;
+  setBusy: (value: boolean) => void;
+  onSaved: (quantity: number) => void;
+}) {
+  const [selected, setSelected] = useState<string | null | undefined>();
+  const [amount, setAmount] = useState("");
+  const [review, setReview] = useState<{ plan: PrepPlan; key: string } | null>(null);
+  const [error, setError] = useState("");
+  const location = review ? review.plan.outlet : outletId ?? (selected !== undefined ? selected
+    : outlets.length === 1 ? outlets[0].id : outlets.length === 0 ? null : undefined);
+  if (!outletId && !review && locationStatus) return <Text style={styles.label}>{locationStatus}</Text>;
+  const quantity = Number(amount);
+  const disabled = busy || location === undefined || !(quantity > 0) || !Number.isFinite(quantity);
+
+  async function submit() {
+    if (disabled || location === undefined) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await submitPrepBatch(tenantId, {
+        inventory_item_id: item.id, quantity,
+        ...(review && { expected: review.plan, requestId: review.key }),
+      }, location);
+      if ("plan" in result) {
+        if (result.plan.unitId !== item.stockUnitId) throw new Error("The stock unit changed. Refresh and try again.");
+        setReview({ plan: result.plan, key: newLocalOrderId() });
+      } else onSaved(quantity);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not confirm this batch. Check stock history.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <View style={styles.amountCard}>
+      <Text style={styles.label}>Made at</Text>
+      {!outletId && !review && outlets.length > 0 ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+          {[...outlets, { id: null, name: "Store pool" }].map(place => (
+            <TouchableOpacity key={place.id ?? "pool"} accessibilityRole="button"
+              accessibilityState={{ selected: location === place.id }} disabled={busy}
+              style={[styles.step, location === place.id && styles.reasonActive]} onPress={() => setSelected(place.id)}>
+              <Text style={[styles.stepText, location === place.id && styles.reasonTextActive]}>{place.name}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : <Text style={styles.previewTo}>{outlets.find(o => o.id === location)?.name ?? (location ? "This branch" : "Store pool")}</Text>}
+      <Text style={styles.label}>Quantity just made ({item.unitAbbreviation})</Text>
+      <View style={styles.amountRow}>
+        <TextInput accessibilityLabel="Quantity made" style={styles.amountInput} keyboardType="decimal-pad"
+          editable={!busy && !review} value={amount} placeholder="0" onChangeText={setAmount} />
+      </View>
+      {review && <>
+        <Text style={styles.previewTo}>Add {review.plan.quantity} {review.plan.unit} {item.name}</Text>
+        <Text style={styles.label}>Deduct from this location</Text>
+        {review.plan.inputs.map(line => (
+          <Text key={line.id} style={styles.previewTo}>−{line.quantity} {line.unit} {line.name}</Text>
+        ))}
+        <TouchableOpacity accessibilityRole="button" disabled={busy} style={styles.step}
+          onPress={() => { setReview(null); setError(""); }}>
+          <Text style={styles.stepText}>Edit batch</Text>
+        </TouchableOpacity>
+      </>}
+      {!!error && <Text style={styles.error}>{error}</Text>}
+      <TouchableOpacity accessibilityRole="button" disabled={disabled} onPress={submit}
+        style={[styles.save, disabled && styles.saveDisabled]}>
+        <Text style={styles.saveText}>{busy ? "Please wait…" : review ? "Record batch" : "Review batch"}</Text>
+      </TouchableOpacity>
+    </View>
   );
 }
 

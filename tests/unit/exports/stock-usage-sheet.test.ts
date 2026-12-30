@@ -120,6 +120,7 @@ describe('stock used and missing', () => {
       received: 20,
       used: 3,
       wasted: 0.5,
+      prep: 0,
       transferred: 0,
       count_change: -1.5,
       missing: 1.5,
@@ -131,11 +132,20 @@ describe('stock used and missing', () => {
     expect(rows[2]).toMatchObject({ opening: 15, used: 3, closing: 12, missing: 0 })
   })
 
-  it('adds up on every row: start + received - used - wasted + moved + count = end', async () => {
+  it('separates both sides of a batch from sales and waste', async () => {
+    const ledger = [move('i1', 'prep_out', -0.12, 0.88, AT(D1, 9)), move('i2', 'prep_in', 8, 8, AT(D1, 9))]
+    const { sheets } = await runExport(input(['reports', 'inventory'], { ledger }))
+    expect(records(sheets[0])).toMatchObject([
+      { opening: 0, prep: 8, closing: 8, used: 0, wasted: 0 },
+      { opening: 1, prep: -0.12, closing: 0.88, used: 0, wasted: 0 },
+    ])
+  })
+
+  it('adds up on every row: start + received - used - wasted + prep + moved + count = end', async () => {
     const { sheets } = await runExport(input(['reports', 'inventory']))
     for (const row of records(sheets[0])) {
       const n = (key: string) => Number(row[key])
-      expect(n('opening') + n('received') - n('used') - n('wasted') + n('transferred') + n('count_change')).toBeCloseTo(n('closing'), 6)
+      expect(n('opening') + n('received') - n('used') - n('wasted') + n('prep') + n('transferred') + n('count_change')).toBeCloseTo(n('closing'), 6)
     }
   })
 

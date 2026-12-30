@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Ruler } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { RecipeEditor } from '@/components/admin/recipe-editor'
 import { InventoryHealthStrip, InventoryLogs } from '@/components/admin/inventory-overview'
 import { InventoryTable } from '@/components/admin/inventory-table'
@@ -288,6 +288,9 @@ export function IngredientsTab({
         <DialogContent className="max-h-[85dvh] max-w-2xl grid-rows-[auto_minmax(0,1fr)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{recipeItem ? `Recipe — ${recipeItem.name}` : 'Recipe'}</DialogTitle>
+            <DialogDescription>
+              Saving this recipe leaves stock unchanged. When you prepare it, choose Record, then Make a batch.
+            </DialogDescription>
           </DialogHeader>
           {recipeItem && (
             <RecipeEditor
@@ -330,6 +333,8 @@ export function IngredientsTab({
           openCountOutletId={openCountOutletId}
           canSeeCosts={canSeeCosts}
           onClose={() => setStockSelection(null)}
+          onBatchSaved={balances => onChange(ingredients.map(item => balances[item.id] === undefined
+            ? item : { ...item, current_qty: balances[item.id] }))}
           onSaved={(saved) => onChange(ingredients.map((item) => item.id === saved.id ? saved : item))}
         />
       )}

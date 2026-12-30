@@ -27,6 +27,8 @@ export type StockMovementReason =
   | 'void'
   | 'transfer_out'
   | 'transfer_in'
+  | 'prep_in'
+  | 'prep_out'
 
 /**
  * Movements a merchant records by hand, in the order they are offered.
@@ -51,6 +53,8 @@ export const MOVEMENT_REASON_LABELS: Record<StockMovementReason, string> = {
   void: 'Order voided',
   transfer_out: 'Sent to branch',
   transfer_in: 'Received from branch',
+  prep_in: 'Made in-house',
+  prep_out: 'Used in prep',
 }
 
 export interface MovementDeltaInput {
@@ -84,10 +88,12 @@ export function resolveMovementDelta(input: MovementDeltaInput): number {
   switch (reason) {
     case 'receive':
     case 'void':
+    case 'prep_in':
     case 'transfer_in':
       return inStockUnit
     case 'waste':
     case 'sale':
+    case 'prep_out':
     case 'transfer_out':
       return -inStockUnit
     case 'stocktake':
@@ -146,4 +152,6 @@ export const MOVEMENT_ACTION_LABELS: Record<StockMovementReason, string> = {
   void: 'Record void',
   transfer_out: 'Send to branch',
   transfer_in: 'Receive from branch',
+  prep_in: 'Record batch',
+  prep_out: 'Use in prep',
 }

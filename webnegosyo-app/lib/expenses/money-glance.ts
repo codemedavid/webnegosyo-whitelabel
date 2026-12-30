@@ -168,7 +168,7 @@ export function unsortedRow(count: number): GlanceText | null {
 
 /** What a stock movement told the screen once it saved. Quantity in stock units; cost in pesos per unit. */
 export interface RecordedMovement {
-  reason: "receive" | "stocktake" | "waste";
+  reason: "receive" | "stocktake" | "waste" | "prep_in";
   quantity: number;
   /** Null when no cost was typed. */
   unitCost: number | null;
